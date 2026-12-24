@@ -85,22 +85,16 @@ namespace Kora
                     NativeMethods.PackABGR(0x99, 0x14, 0x16, 0x1E),
                     false,
                     true);
+                EnsureTopAppBarRegistered(false);
             };
 
             Loaded += delegate
             {
                 if (_hwnd == IntPtr.Zero)
                     _hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-                if (!_appBarRegistered && _hwnd != IntPtr.Zero)
+                if (!_appBarRegistered)
                 {
-                    double dpiY = 1.0;
-                    PresentationSource src = PresentationSource.FromVisual(this);
-                    if (src != null && src.CompositionTarget != null)
-                        dpiY = src.CompositionTarget.TransformToDevice.M22;
-                    int barHeightPx = (int)Math.Ceiling(Height * dpiY);
-                    uint cbMsg = NativeMethods.RegisterWindowMessage("Kora_AppBarCallback");
-                    NativeMethods.RegisterTopAppBar(_hwnd, barHeightPx, cbMsg);
-                    _appBarRegistered = true;
+                    EnsureTopAppBarRegistered(false);
                 }
             };
 
@@ -109,18 +103,11 @@ namespace Kora
                 if (_hwnd == IntPtr.Zero) return;
                 if (IsVisible && !_appBarRegistered)
                 {
-                    double dpiY = 1.0;
-                    PresentationSource src = PresentationSource.FromVisual(this);
-                    if (src != null && src.CompositionTarget != null)
-                        dpiY = src.CompositionTarget.TransformToDevice.M22;
-                    uint cbMsg = NativeMethods.RegisterWindowMessage("Kora_AppBarCallback");
-                    NativeMethods.RegisterTopAppBar(_hwnd, (int)Math.Ceiling(Height * dpiY), cbMsg);
-                    _appBarRegistered = true;
+                    EnsureTopAppBarRegistered(false);
                 }
                 else if (!IsVisible && _appBarRegistered)
                 {
-                    NativeMethods.UnregisterAppBar(_hwnd);
-                    _appBarRegistered = false;
+                    UnregisterTopAppBarSafe();
                 }
             };
 
@@ -133,6 +120,37 @@ namespace Kora
             RefreshStats();
         }
 
+        private void EnsureTopAppBarRegistered(bool forceReRegister)
+        {
+            if (_hwnd == IntPtr.Zero) return;
+            Action doRegister = delegate
+            {
+                double dpiY = 1.0;
+                PresentationSource src = PresentationSource.FromVisual(this);
+                if (src != null && src.CompositionTarget != null)
+                    dpiY = src.CompositionTarget.TransformToDevice.M22;
+                int barHeightPx = (int)Math.Ceiling(Height * dpiY);
+                uint cbMsg = NativeMethods.RegisterWindowMessage("Kora_AppBarCallback");
+                if (forceReRegister) NativeMethods.UnregisterAppBar(_hwnd);
+                NativeMethods.RegisterTopAppBar(_hwnd, barHeightPx, cbMsg);
+                _appBarRegistered = true;
+            };
+            if (_trayInterceptor != null) _trayInterceptor.RunWithExplorerPriority(doRegister);
+            else doRegister();
+        }
+
+        private void UnregisterTopAppBarSafe()
+        {
+            if (!_appBarRegistered || _hwnd == IntPtr.Zero) return;
+            Action doUnregister = delegate
+            {
+                NativeMethods.UnregisterAppBar(_hwnd);
+                _appBarRegistered = false;
+            };
+            if (_trayInterceptor != null) _trayInterceptor.RunWithExplorerPriority(doUnregister);
+            else doUnregister();
+        }
+
         private void OnDisplaySettingsChanged(object sender, EventArgs e)
         {
             Dispatcher.BeginInvoke((Action)delegate
@@ -142,14 +160,7 @@ namespace Kora
                 Top = 0;
                 if (IsVisible && _hwnd != IntPtr.Zero)
                 {
-                    double dpiY = 1.0;
-                    PresentationSource src = PresentationSource.FromVisual(this);
-                    if (src != null && src.CompositionTarget != null)
-                        dpiY = src.CompositionTarget.TransformToDevice.M22;
-                    uint cbMsg = NativeMethods.RegisterWindowMessage("Kora_AppBarCallback");
-                    NativeMethods.UnregisterAppBar(_hwnd);
-                    NativeMethods.RegisterTopAppBar(_hwnd, (int)Math.Ceiling(Height * dpiY), cbMsg);
-                    _appBarRegistered = true;
+                    EnsureTopAppBarRegistered(true);
                 }
             });
         }
@@ -471,14 +482,7 @@ namespace Kora
             // Guard: re-assert top AppBar if WorkArea.Top ever resets to 0
             if (IsVisible && _hwnd != IntPtr.Zero && SystemParameters.WorkArea.Top < 2)
             {
-                double dpiY = 1.0;
-                PresentationSource src = PresentationSource.FromVisual(this);
-                if (src != null && src.CompositionTarget != null)
-                    dpiY = src.CompositionTarget.TransformToDevice.M22;
-                uint cbMsg = NativeMethods.RegisterWindowMessage("Kora_AppBarCallback");
-                NativeMethods.UnregisterAppBar(_hwnd);
-                NativeMethods.RegisterTopAppBar(_hwnd, (int)Math.Ceiling(Height * dpiY), cbMsg);
-                _appBarRegistered = true;
+                EnsureTopAppBarRegistered(true);
             }
 
             _monitor.Update();
@@ -533,11 +537,7 @@ namespace Kora
             if (_timer != null) _timer.Stop();
             if (_controlCenter != null) { _controlCenter.ForceClose(); _controlCenter = null; }
             if (_trayPopup != null) { _trayPopup.ForceClose(); _trayPopup = null; }
-            if (_appBarRegistered && _hwnd != IntPtr.Zero)
-            {
-                NativeMethods.UnregisterAppBar(_hwnd);
-                _appBarRegistered = false;
-            }
+            UnregisterTopAppBarSafe();
             base.OnClosed(e);
         }
     }

@@ -78,6 +78,7 @@ namespace Kora
         private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
 
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        private static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
         private const uint SWP_NOACTIVATE = 0x0010;
         private const uint SWP_SHOWWINDOW = 0x0040;
         private const uint SWP_NOSIZE = 0x0001;
@@ -265,6 +266,28 @@ namespace Kora
             }
             NativeMethods.PostMessage(HWND_BROADCAST, _taskbarCreatedMsg, IntPtr.Zero, IntPtr.Zero);
             Log("Re-broadcasted TaskbarCreated");
+        }
+
+        public void RunWithExplorerPriority(Action action)
+        {
+            if (action == null) return;
+            if (_proxyHwnd == IntPtr.Zero)
+            {
+                action();
+                return;
+            }
+            NativeMethods.SetWindowPos(_proxyHwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            try
+            {
+                action();
+            }
+            finally
+            {
+                if (_proxyHwnd != IntPtr.Zero)
+                {
+                    NativeMethods.SetWindowPos(_proxyHwnd, HWND_TOPMOST, -10000, -10000, 1, 1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                }
+            }
         }
 
         public void SendTrayClick(TrayIconItem item, bool isRightClick)

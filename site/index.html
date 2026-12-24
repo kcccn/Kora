@@ -1,0 +1,1230 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kora</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/kora.svg" />
+  <style>
+    :root {
+      --bg: #000000;
+      --surface: #111113;
+      --line: rgba(255, 255, 255, 0.08);
+      --text: #f5f5f7;
+      --muted: #86868b;
+      --blue: #0071e3;
+      --blue-hover: #0077ed;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+
+    /* Ultra-clean Apple 48px nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      height: 48px;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .nav {
+      max-width: 1024px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .brand svg { width: 20px; height: 20px; display: block; }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .lang-select {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: rgba(245, 245, 247, 0.88);
+      font-size: 12px;
+      font-family: inherit;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      outline: none;
+      transition: border-color 0.16s ease, color 0.16s ease;
+    }
+    .lang-select:hover { border-color: rgba(255, 255, 255, 0.28); color: #fff; }
+    .lang-select option { background: #141418; color: #f5f5f7; }
+    .nav-btn {
+      padding: 5px 15px;
+      border-radius: 999px;
+      background: var(--blue);
+      color: #fff;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 500;
+      transition: background 0.16s ease;
+    }
+    .nav-btn:hover { background: var(--blue-hover); }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* 1. Hero — calm, spacious, single focus */
+    .hero {
+      padding: 96px 0 64px;
+      text-align: center;
+      background: radial-gradient(720px 380px at 50% 0%, rgba(56, 189, 248, 0.12), rgba(99, 102, 241, 0.06) 45%, transparent 72%);
+    }
+    .hero-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .hero-logo {
+      width: 84px;
+      height: 84px;
+      margin-bottom: 28px;
+      filter: drop-shadow(0 20px 44px rgba(56, 189, 248, 0.22));
+      animation: heroFloat 5.2s ease-in-out infinite;
+    }
+    @keyframes heroFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-7px); }
+    }
+    .hero h1 {
+      font-size: clamp(38px, 5.4vw, 64px);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      max-width: 860px;
+      text-wrap: balance;
+      margin-bottom: 18px;
+      background: linear-gradient(180deg, #ffffff 18%, #a8b0bd 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero p {
+      font-size: clamp(17px, 2.1vw, 21px);
+      color: var(--muted);
+      max-width: 560px;
+      margin-bottom: 36px;
+      font-weight: 400;
+    }
+    .btn-blue {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 13px 30px;
+      border-radius: 999px;
+      background: var(--blue);
+      color: #fff;
+      text-decoration: none;
+      font-size: 15.5px;
+      font-weight: 500;
+      transition: background 0.16s ease, transform 0.16s ease;
+    }
+    .btn-blue:hover { background: var(--blue-hover); transform: translateY(-1px); }
+    .hero-note {
+      margin-top: 16px;
+      font-size: 13px;
+      color: #6e6e73;
+    }
+
+    /* 2. Before / After Slider — uninterrupted visual centerpiece */
+    .compare-sec {
+      padding: 0 0 120px;
+    }
+    .compare-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #0a0c12;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18), 0 44px 110px rgba(0, 0, 0, 0.78);
+      user-select: none;
+      touch-action: none;
+      cursor: ew-resize;
+    }
+    .compare-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      pointer-events: none;
+    }
+    .compare-before-wrap,
+    .compare-after-wrap {
+      position: absolute;
+      inset: 0;
+      will-change: clip-path;
+    }
+    .compare-before-wrap {
+      clip-path: inset(0 50% 0 0);
+    }
+    .compare-after-wrap {
+      clip-path: inset(0 0 0 50%);
+    }
+    .compare-badge {
+      position: absolute;
+      bottom: 64px;
+      z-index: 6;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      pointer-events: none;
+    }
+    .compare-badge.left {
+      left: 20px;
+      background: rgba(12, 14, 20, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: rgba(245, 245, 247, 0.86);
+    }
+    .compare-badge.right {
+      right: 20px;
+      background: rgba(0, 113, 227, 0.84);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+    }
+    .compare-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 1.5px;
+      background: rgba(255, 255, 255, 0.85);
+      box-shadow: 0 0 18px rgba(0, 0, 0, 0.7);
+      transform: translateX(-0.75px);
+      z-index: 8;
+      pointer-events: none;
+    }
+    .compare-handle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(255, 255, 255, 0.94);
+      color: #0b0d12;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
+      z-index: 9;
+      pointer-events: none;
+      transition: transform 0.14s ease;
+    }
+    .compare-box.dragging .compare-handle {
+      transform: translate(-50%, -50%) scale(1.08);
+    }
+    .compare-hint {
+      margin-top: 16px;
+      text-align: center;
+      font-size: 13px;
+      color: #6e6e73;
+    }
+
+    /* Scroll reveal animation (Apple style) */
+    .reveal {
+      opacity: 0;
+      transform: translateY(26px);
+      transition: opacity 0.72s cubic-bezier(0.22, 1, 0.36, 1), transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .reveal.in {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* 3. Symmetrical 2x2 Feature Cards with live looping motion demos */
+    .features-sec {
+      padding: 0 0 120px;
+    }
+    .sec-title {
+      text-align: center;
+      font-size: clamp(30px, 4.2vw, 48px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      margin-bottom: 52px;
+    }
+    .bento {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 20px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      padding: 38px 36px 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      min-height: 410px;
+      transition: border-color 0.25s ease;
+    }
+    .card:hover { border-color: rgba(255, 255, 255, 0.16); }
+    .card-copy { display: flex; flex-direction: column; gap: 10px; }
+    .card h3 {
+      font-size: clamp(22px, 2.4vw, 28px);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.18;
+    }
+    .card p {
+      font-size: 15.5px;
+      color: var(--muted);
+      line-height: 1.6;
+      max-width: 400px;
+    }
+
+    /* Motion stage inside each card */
+    .demo-stage {
+      margin-top: 28px;
+      height: 210px;
+      border-radius: 20px 20px 0 0;
+      background:
+        radial-gradient(280px 160px at 30% 25%, rgba(56, 189, 248, 0.16), transparent 68%),
+        radial-gradient(260px 160px at 78% 78%, rgba(99, 102, 241, 0.18), transparent 68%),
+        #090b10;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-bottom: none;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Demo 1: Animated MenuBar */
+    .d1-bar {
+      position: absolute;
+      top: 28px;
+      left: 16px;
+      right: 16px;
+      height: 38px;
+      border-radius: 11px;
+      padding: 0 14px;
+      background: rgba(24, 27, 36, 0.88);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+    }
+    .d1-left, .d1-right { display: flex; align-items: center; gap: 10px; }
+    .d1-app { font-weight: 600; min-width: 58px; transition: opacity 0.25s ease; }
+    .d1-pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      transition: background 0.35s ease, color 0.35s ease;
+    }
+    .d1-pill.warm { background: rgba(245, 158, 11, 0.32); color: #fde68a; }
+    .d1-vol {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-variant-numeric: tabular-nums;
+      color: #7dd3fc;
+    }
+    .d1-win {
+      position: absolute;
+      top: 78px;
+      left: 26px;
+      right: 26px;
+      bottom: -14px;
+      border-radius: 12px 12px 0 0;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 12px 16px;
+      display: flex;
+      gap: 7px;
+    }
+    .d1-dot { width: 8px; height: 8px; border-radius: 50%; opacity: 0.55; }
+
+    /* Demo 2: Animated Dock Wave */
+    .d2-wrap {
+      position: absolute;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .d2-tip {
+      margin-bottom: 10px;
+      padding: 3px 10px;
+      border-radius: 8px;
+      background: rgba(24, 27, 36, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      font-size: 11px;
+      color: #f5f5f7;
+      transition: transform 0.16s ease;
+      white-space: nowrap;
+    }
+    .d2-dock {
+      display: flex;
+      align-items: flex-end;
+      gap: 9px;
+      padding: 8px 14px 7px;
+      border-radius: 20px;
+      background: rgba(22, 25, 34, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+    }
+    .d2-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .d2-ico {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 16px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      will-change: width, height;
+    }
+    .d2-dot { width: 3.5px; height: 3.5px; border-radius: 50%; background: rgba(255, 255, 255, 0.88); }
+
+    /* Demo 3: Animated Control Center + Tray */
+    .d3-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+      padding: 0 14px;
+      margin-top: 22px;
+    }
+    .d3-cc {
+      width: 218px;
+      border-radius: 16px;
+      padding: 11px;
+      background: rgba(27, 29, 37, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+    }
+    .d3-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+    .d3-t {
+      border-radius: 10px;
+      padding: 7px 8px;
+      background: rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+    }
+    .d3-ball {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #2563eb;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+    }
+    .d3-vol {
+      border-radius: 10px;
+      padding: 8px 9px;
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .d3-vhead {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: rgba(255, 255, 255, 0.8);
+      margin-bottom: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .d3-track {
+      height: 18px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.16);
+      overflow: hidden;
+    }
+    .d3-fill {
+      height: 100%;
+      width: 68%;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.94);
+      transition: width 0.08s linear;
+    }
+    .d3-tray {
+      width: 116px;
+      border-radius: 14px;
+      padding: 9px;
+      background: rgba(27, 29, 37, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+    }
+    .d3-cell {
+      aspect-ratio: 1;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.07);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      transition: background 0.25s ease, transform 0.25s ease;
+    }
+    .d3-cell.lit { background: rgba(56, 189, 248, 0.3); transform: scale(1.06); }
+
+    /* Demo 4: Auto-typing Spotlight */
+    .d4-spot {
+      width: 86%;
+      max-width: 340px;
+      border-radius: 16px;
+      padding: 11px 13px;
+      background: rgba(24, 27, 36, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
+    }
+    .d4-in {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 9px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 14px;
+    }
+    .d4-caret {
+      display: inline-block;
+      width: 2px;
+      height: 16px;
+      background: #60a5fa;
+      vertical-align: middle;
+      margin-left: 1px;
+      animation: blink 1s step-end infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+    .d4-row {
+      margin-top: 7px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      transition: background 0.25s ease;
+    }
+    .d4-row.on { background: rgba(37, 99, 235, 0.65); }
+    .d4-sub { font-size: 10.5px; color: rgba(255, 255, 255, 0.66); }
+
+    /* 4. Three Calm Reassurances (Non-technical) */
+    .reassure-sec {
+      padding: 0 0 128px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 26px;
+      padding: 42px 28px;
+      text-align: center;
+    }
+    .stat strong {
+      display: block;
+      font-size: clamp(32px, 4vw, 46px);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.1;
+      margin-bottom: 10px;
+      background: linear-gradient(180deg, #ffffff 15%, #9ca3af 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .stat span {
+      font-size: 14.5px;
+      color: var(--muted);
+    }
+
+    /* 5. Clean Final CTA */
+    .cta-sec {
+      text-align: center;
+      padding: 0 0 112px;
+    }
+    .cta-sec h2 {
+      font-size: clamp(32px, 4.5vw, 52px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      margin-bottom: 14px;
+    }
+    .cta-sec p {
+      font-size: 17px;
+      color: var(--muted);
+      margin-bottom: 32px;
+    }
+
+    /* Quiet Footer */
+    footer {
+      border-top: 1px solid var(--line);
+      padding: 26px 0 42px;
+      font-size: 12px;
+      color: #6e6e73;
+    }
+    .foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    .foot-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .foot-link {
+      background: none;
+      border: none;
+      color: #86868b;
+      font: inherit;
+      cursor: pointer;
+      padding: 0;
+      transition: color 0.15s ease;
+    }
+    .foot-link:hover { color: #f5f5f7; }
+
+    @media (max-width: 780px) {
+      .hero { padding: 64px 0 44px; }
+      .compare-sec, .features-sec, .reassure-sec { padding-bottom: 76px; }
+      .bento, .stats { grid-template-columns: 1fr; }
+      .card { padding: 32px 28px; }
+      .compare-box { border-radius: 18px; }
+      .compare-badge { bottom: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav">
+      <a class="brand" href="#">
+        <svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="nbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1C2029"/><stop offset="100%" stop-color="#0F1218"/></linearGradient>
+            <linearGradient id="nsf" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#6366F1"/></linearGradient>
+          </defs>
+          <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#nbg)"/>
+          <rect x="148" y="88" width="216" height="14" rx="7" fill="#fff" fill-opacity="0.24"/>
+          <circle cx="232" cy="242" r="96" fill="#E2E8F0" fill-opacity="0.92"/>
+          <circle cx="284" cy="272" r="88" fill="url(#nsf)" fill-opacity="0.88"/>
+          <rect x="192" y="408" width="128" height="18" rx="9" fill="#fff" fill-opacity="0.28"/>
+        </svg>
+        <span>Kora</span>
+      </a>
+      <div class="nav-actions">
+        <select class="lang-select" id="langSelect" aria-label="Language">
+          <option value="zh-CN">简体中文</option>
+          <option value="zh-TW">繁體中文</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+        </select>
+        <a class="nav-btn" href="../Kora.exe" download="Kora.exe" data-i18n="nav_dl">下载</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. Hero -->
+    <section class="hero">
+      <div class="container hero-inner">
+        <svg class="hero-logo" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="hbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1C2029"/><stop offset="100%" stop-color="#0F1218"/></linearGradient>
+            <linearGradient id="hrim" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.26"/><stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.05"/></linearGradient>
+            <linearGradient id="hsb" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.94"/><stop offset="100%" stop-color="#CBD5E1" stop-opacity="0.82"/></linearGradient>
+            <linearGradient id="hsf" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#6366F1"/></linearGradient>
+          </defs>
+          <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#hbg)"/>
+          <rect x="21" y="21" width="470" height="470" rx="111" fill="none" stroke="url(#hrim)" stroke-width="2"/>
+          <rect x="148" y="88" width="216" height="14" rx="7" fill="#FFFFFF" fill-opacity="0.22"/>
+          <circle cx="232" cy="242" r="96" fill="url(#hsb)" fill-opacity="0.92"/>
+          <circle cx="284" cy="272" r="88" fill="url(#hsf)" fill-opacity="0.86"/>
+          <circle cx="284" cy="272" r="87" fill="none" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="2"/>
+          <rect x="192" y="408" width="128" height="18" rx="9" fill="#FFFFFF" fill-opacity="0.28"/>
+        </svg>
+
+        <h1 data-i18n="hero_title">换一种轻盈，用 Windows。</h1>
+        <p data-i18n="hero_sub">顶部菜单栏、智能 Dock 与聚焦搜索，融为一体。</p>
+        <a class="btn-blue" href="../Kora.exe" download="Kora.exe" data-i18n="hero_cta">免费下载</a>
+        <div class="hero-note" data-i18n="hero_note">Windows 10 / 11 · 仅 136 KB · 退出即还原原桌面</div>
+      </div>
+    </section>
+
+    <!-- 2. Before / After Visual Comparison -->
+    <section class="compare-sec">
+      <div class="container">
+        <div class="compare-box" id="compareBox" role="slider" aria-label="Before and after Kora" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
+          <div class="compare-before-wrap" id="compareBefore">
+            <img class="compare-img" src="../assets/before.png" alt="Before Kora" draggable="false" />
+          </div>
+          <div class="compare-after-wrap" id="compareAfter">
+            <img class="compare-img" src="../assets/after.png" alt="After Kora" draggable="false" />
+          </div>
+          <div class="compare-badge left" data-i18n="cmp_before">开启前</div>
+          <div class="compare-badge right" data-i18n="cmp_after">开启后</div>
+          <div class="compare-divider" id="compareDivider"></div>
+          <div class="compare-handle" id="compareHandle" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 3 12 9 6"/>
+              <polyline points="15 6 21 12 15 18"/>
+            </svg>
+          </div>
+        </div>
+        <div class="compare-hint" data-i18n="cmp_hint">左右拖动，感受桌面变化</div>
+      </div>
+    </section>
+
+    <!-- 3. Four Quiet Feature Cards with Live Looping Motion Demos -->
+    <section class="features-sec">
+      <div class="container">
+        <h2 class="sec-title reveal" data-i18n="feat_title">每一处，都恰到好处。</h2>
+        <div class="bento">
+          <!-- Card 1: Animated MenuBar -->
+          <article class="card reveal">
+            <div class="card-copy">
+              <h3 data-i18n="f1_t">顶部菜单栏</h3>
+              <p data-i18n="f1_d">时间、电量、音量与系统状态一目了然，始终为窗口留出恰当空间。</p>
+            </div>
+            <div class="demo-stage">
+              <div class="d1-bar">
+                <div class="d1-left">
+                  <span class="d1-app" id="d1App">VS Code</span>
+                </div>
+                <div class="d1-right">
+                  <span class="d1-pill" id="d1Cpu">CPU 14%</span>
+                  <span class="d1-pill" id="d1Ram">RAM 42%</span>
+                  <span class="d1-vol" id="d1Vol">🔊 68%</span>
+                </div>
+              </div>
+              <div class="d1-win">
+                <span class="d1-dot" style="background:#ef4444;"></span>
+                <span class="d1-dot" style="background:#f59e0b;"></span>
+                <span class="d1-dot" style="background:#22c55e;"></span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 2: Animated Parabolic Dock -->
+          <article class="card reveal">
+            <div class="card-copy">
+              <h3 data-i18n="f2_t">智能 Dock</h3>
+              <p data-i18n="f2_d">专注工作时自动隐去，鼠标滑向底边即刻出现，悬停顺滑放大。</p>
+            </div>
+            <div class="demo-stage" id="d2Stage">
+              <div class="d2-wrap">
+                <div class="d2-tip" id="d2Tip">VS Code</div>
+                <div class="d2-dock" id="d2Dock">
+                  <div class="d2-slot" data-name="Finder"><div class="d2-ico" style="background:linear-gradient(135deg,#38bdf8,#2563eb);">⌂</div><div class="d2-dot"></div></div>
+                  <div class="d2-slot" data-name="Edge"><div class="d2-ico" style="background:linear-gradient(135deg,#0ea5e9,#0284c7);">🌐</div><div class="d2-dot"></div></div>
+                  <div class="d2-slot" data-name="VS Code"><div class="d2-ico" style="background:linear-gradient(135deg,#60a5fa,#2563eb);">⟨⟩</div><div class="d2-dot"></div></div>
+                  <div class="d2-slot" data-name="Terminal"><div class="d2-ico" style="background:linear-gradient(135deg,#34d399,#059669);">⌘</div><div class="d2-dot"></div></div>
+                  <div class="d2-slot" data-name="Settings"><div class="d2-ico" style="background:linear-gradient(135deg,#94a3b8,#475569);">⚙</div><div class="d2-dot" style="opacity:0;"></div></div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 3: Animated Control Center & Tray -->
+          <article class="card reveal">
+            <div class="card-copy">
+              <h3 data-i18n="f3_t">控制中心与托盘</h3>
+              <p data-i18n="f3_d">调节声音、查看网络、收纳后台图标，全部收进安静统一的深色卡片。</p>
+            </div>
+            <div class="demo-stage">
+              <div class="d3-row">
+                <div class="d3-cc">
+                  <div class="d3-tiles">
+                    <div class="d3-t"><span class="d3-ball">◉</span><span>Wi-Fi</span></div>
+                    <div class="d3-t"><span class="d3-ball">⌘</span><span data-i18n="d3_bt">蓝牙</span></div>
+                  </div>
+                  <div class="d3-vol">
+                    <div class="d3-vhead"><span data-i18n="d3_sound">声音</span><span id="d3VolTxt">68%</span></div>
+                    <div class="d3-track"><div class="d3-fill" id="d3VolFill"></div></div>
+                  </div>
+                </div>
+                <div class="d3-tray" id="d3Tray">
+                  <div class="d3-cell">☁</div>
+                  <div class="d3-cell">♪</div>
+                  <div class="d3-cell">◉</div>
+                  <div class="d3-cell">✦</div>
+                  <div class="d3-cell">⊞</div>
+                  <div class="d3-cell">⚡</div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 4: Auto-Typing Spotlight -->
+          <article class="card reveal">
+            <div class="card-copy">
+              <h3 data-i18n="f4_t">聚焦搜索</h3>
+              <p data-i18n="f4_d">按下 Alt + Space，想找的应用或网页，抬手即达。</p>
+            </div>
+            <div class="demo-stage">
+              <div class="d4-spot">
+                <div class="d4-in">
+                  <span style="opacity:.55;">⌕</span>
+                  <span><span id="d4Typed">VS Code</span><span class="d4-caret"></span></span>
+                </div>
+                <div class="d4-row on">
+                  <div>
+                    <strong id="d4Res1">VS Code</strong>
+                    <div class="d4-sub" id="d4Sub1">Code Editor</div>
+                  </div>
+                  <span style="opacity:.75;">↵</span>
+                </div>
+                <div class="d4-row">
+                  <div>
+                    <span id="d4Res2">Terminal</span>
+                    <div class="d4-sub" id="d4Sub2">Windows Terminal</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Calm Reassurance (Zero Tech Jargon) -->
+    <section class="reassure-sec">
+      <div class="container">
+        <div class="stats reveal">
+          <div class="stat">
+            <strong>136 KB</strong>
+            <span data-i18n="s1">比一张照片还要小</span>
+          </div>
+          <div class="stat">
+            <strong data-i18n="s2_num">免安装</strong>
+            <span data-i18n="s2">下载双击即可运行，删除即卸载</span>
+          </div>
+          <div class="stat">
+            <strong data-i18n="s3_num">随时还原</strong>
+            <span data-i18n="s3">退出自动恢复原本的任务栏</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Final CTA -->
+    <section class="cta-sec">
+      <div class="container">
+        <h2 data-i18n="cta_t">现在就试试 Kora。</h2>
+        <p data-i18n="cta_d">不打扰，不留痕迹。</p>
+        <a class="btn-blue" href="../Kora.exe" download="Kora.exe" data-i18n="cta_btn">下载 Kora.exe</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot">
+      <span>Copyright © 2026 Kora · MIT</span>
+      <div class="foot-links">
+        <button class="foot-link" id="copyBuild" type="button" data-i18n="foot_build">复制源码编译命令</button>
+        <button class="foot-link" id="copyRestore" type="button" data-i18n="foot_restore">复制任务栏恢复命令</button>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    var I18N = {
+      'zh-CN': {
+        page_title: 'Kora',
+        nav_dl: '下载',
+        hero_title: '换一种轻盈，用 Windows。',
+        hero_sub: '顶部菜单栏、智能 Dock 与聚焦搜索，融为一体。',
+        hero_cta: '免费下载',
+        hero_note: 'Windows 10 / 11 · 仅 136 KB · 退出即还原原桌面',
+        cmp_before: '开启前', cmp_after: '开启后',
+        cmp_hint: '左右拖动，感受桌面变化',
+        feat_title: '每一处，都恰到好处。',
+        f1_t: '顶部菜单栏', f1_d: '时间、电量、音量与系统状态一目了然，始终为窗口留出恰当空间。',
+        f2_t: '智能 Dock', f2_d: '专注工作时自动隐去，鼠标滑向底边即刻出现，悬停顺滑放大。',
+        f3_t: '控制中心与托盘', f3_d: '调节声音、查看网络、收纳后台图标，全部收进安静统一的深色卡片。',
+        d3_bt: '蓝牙', d3_sound: '声音',
+        f4_t: '聚焦搜索', f4_d: '按下 Alt + Space，想找的应用或网页，抬手即达。',
+        s1: '比一张照片还要小',
+        s2_num: '免安装', s2: '下载双击即可运行，删除即卸载',
+        s3_num: '随时还原', s3: '退出自动恢复原本的任务栏',
+        cta_t: '现在就试试 Kora。', cta_d: '不打扰，不留痕迹。', cta_btn: '下载 Kora.exe',
+        foot_build: '复制源码编译命令', foot_restore: '复制任务栏恢复命令', copied: '已复制'
+      },
+      'zh-TW': {
+        page_title: 'Kora',
+        nav_dl: '下載',
+        hero_title: '換一種輕盈，用 Windows。',
+        hero_sub: '頂部選單列、智慧 Dock 與聚焦搜尋，融為一體。',
+        hero_cta: '免費下載',
+        hero_note: 'Windows 10 / 11 · 僅 136 KB · 結束即還原原桌面',
+        cmp_before: '開啟前', cmp_after: '開啟後',
+        cmp_hint: '左右拖曳，感受桌面變化',
+        feat_title: '每一處，都恰到好處。',
+        f1_t: '頂部選單列', f1_d: '時間、電量、音量與系統狀態一目了然，始終為視窗留出恰當空間。',
+        f2_t: '智慧 Dock', f2_d: '專注工作時自動隱去，滑鼠移至底邊即刻出現，懸停順滑放大。',
+        f3_t: '控制中心與系統匣', f3_d: '調整聲音、檢視網路、收納背景圖示，全部收進安靜統一的深色卡片。',
+        d3_bt: '藍牙', d3_sound: '聲音',
+        f4_t: '聚焦搜尋', f4_d: '按下 Alt + Space，想找的應用或網頁，抬手即達。',
+        s1: '比一張照片還要小',
+        s2_num: '免安裝', s2: '下載雙擊即可執行，刪除即移除',
+        s3_num: '隨時還原', s3: '結束自動恢復原本的工作列',
+        cta_t: '現在就試試 Kora。', cta_d: '不打擾，不留痕跡。', cta_btn: '下載 Kora.exe',
+        foot_build: '複製原始碼編譯指令', foot_restore: '複製工作列還原指令', copied: '已複製'
+      },
+      'en': {
+        page_title: 'Kora',
+        nav_dl: 'Download',
+        hero_title: 'Windows, effortlessly light.',
+        hero_sub: 'A clean menu bar, smart Dock, and instant search — all in one.',
+        hero_cta: 'Download Free',
+        hero_note: 'Windows 10 / 11 · 136 KB · Restores your desktop on exit',
+        cmp_before: 'Before', cmp_after: 'After',
+        cmp_hint: 'Drag to compare',
+        feat_title: 'Everything in its right place.',
+        f1_t: 'Menu Bar', f1_d: 'Time, battery, volume, and system status at a glance — without ever getting in the way.',
+        f2_t: 'Smart Dock', f2_d: 'Steps aside while you focus and glides back the moment your cursor reaches the edge.',
+        f3_t: 'Control Center & Tray', f3_d: 'Sound, network, and background icons gathered into one calm dark surface.',
+        d3_bt: 'Bluetooth', d3_sound: 'Sound',
+        f4_t: 'Spotlight', f4_d: 'Press Alt + Space to jump straight to any app or web search.',
+        s1: 'Smaller than a single photo',
+        s2_num: 'No Install', s2: 'Double-click to run, delete to remove',
+        s3_num: 'Reversible', s3: 'Your original taskbar returns when you quit',
+        cta_t: 'Try Kora today.', cta_d: 'Quiet, light, and completely reversible.', cta_btn: 'Download Kora.exe',
+        foot_build: 'Copy build command', foot_restore: 'Copy restore command', copied: 'Copied'
+      },
+      'ja': {
+        page_title: 'Kora',
+        nav_dl: 'ダウンロード',
+        hero_title: 'Windows を、もっと軽やかに。',
+        hero_sub: 'メニューバー、スマート Dock、そして検索をひとつに。',
+        hero_cta: '無料でダウンロード',
+        hero_note: 'Windows 10 / 11 · わずか 136 KB · 終了すればすぐ元通り',
+        cmp_before: '導入前', cmp_after: '導入後',
+        cmp_hint: '左右にドラッグして比較',
+        feat_title: 'すべてが、ちょうどいい場所に。',
+        f1_t: 'メニューバー', f1_d: '時刻、バッテリー、音量、システム状態をひと目で。ウィンドウを邪魔しません。',
+        f2_t: 'スマート Dock', f2_d: '作業中はすっと隠れ、画面下端にカーソルを移せば滑らかに現れます。',
+        f3_t: 'コントロールセンター', f3_d: '音量調整、ネットワーク、常駐アイコンを落ち着いたダークカードに整理。',
+        d3_bt: 'Bluetooth', d3_sound: 'サウンド',
+        f4_t: 'Spotlight 検索', f4_d: 'Alt + Space を押すだけで、使いたいアプリや Web へすぐ届きます。',
+        s1: '写真 1 枚より小さいサイズ',
+        s2_num: 'インストール不要', s2: 'ダブルクリックで起動、削除で完了',
+        s3_num: 'いつでも元通り', s3: '終了すると元のタスクバーに自動で戻ります',
+        cta_t: '今すぐ Kora を試す。', cta_d: '静かで、軽く、跡も残らない。', cta_btn: 'Kora.exe をダウンロード',
+        foot_build: 'ビルドコマンドをコピー', foot_restore: '復元コマンドをコピー', copied: 'コピー済み'
+      },
+      'ko': {
+        page_title: 'Kora',
+        nav_dl: '다운로드',
+        hero_title: 'Windows를 더 가볍게.',
+        hero_sub: '메뉴 막대, 스마트 Dock, 빠른 검색을 하나로 담았습니다.',
+        hero_cta: '무료 다운로드',
+        hero_note: 'Windows 10 / 11 · 단 136 KB · 종료하면 원래대로 복원',
+        cmp_before: '적용 전', cmp_after: '적용 후',
+        cmp_hint: '좌우로 드래그해 비교해 보세요',
+        feat_title: '모든 것이 딱 알맞은 자리에.',
+        f1_t: '상단 메뉴 막대', f1_d: '시간, 배터리, 볼륨과 시스템 상태를 한눈에 확인하고 창을 가리지 않습니다.',
+        f2_t: '스마트 Dock', f2_d: '집중할 때는 조용히 숨고, 마우스를 하단에 대면 부드럽게 나타납니다.',
+        f3_t: '제어 센터 & 트레이', f3_d: '사운드 조절, 네트워크, 백그라운드 아이콘을 차분한 다크 카드에 모았습니다.',
+        d3_bt: '블루투스', d3_sound: '사운드',
+        f4_t: '빠른 검색', f4_d: 'Alt + Space만 누르면 원하는 앱과 웹으로 바로 이동합니다.',
+        s1: '사진 한 장보다 작은 크기',
+        s2_num: '무설치', s2: '더블클릭으로 실행, 삭제하면 끝',
+        s3_num: '언제든 복원', s3: '종료하면 원래 작업 표시줄로 돌아옵니다',
+        cta_t: '지금 Kora를 만나보세요.', cta_d: '조용하고, 가볍고, 흔적 없이.', cta_btn: 'Kora.exe 다운로드',
+        foot_build: '빌드 명령 복사', foot_restore: '복원 명령 복사', copied: '복사됨'
+      }
+    };
+
+    var currentLang = 'zh-CN';
+    var langSelect = document.getElementById('langSelect');
+
+    // Before / After Slider
+    var compareBox = document.getElementById('compareBox');
+    var compareBefore = document.getElementById('compareBefore');
+    var compareAfter = document.getElementById('compareAfter');
+    var compareDivider = document.getElementById('compareDivider');
+    var compareHandle = document.getElementById('compareHandle');
+    var comparePct = 50;
+    var isDragging = false;
+
+    function setComparePos(pct) {
+      comparePct = Math.max(0, Math.min(100, pct));
+      compareBefore.style.clipPath = 'inset(0 ' + (100 - comparePct) + '% 0 0)';
+      compareAfter.style.clipPath = 'inset(0 0 0 ' + comparePct + '%)';
+      compareDivider.style.left = comparePct + '%';
+      compareHandle.style.left = comparePct + '%';
+      compareBox.setAttribute('aria-valuenow', Math.round(comparePct));
+    }
+
+    function updateFromX(clientX) {
+      var rect = compareBox.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      setComparePos(((clientX - rect.left) / rect.width) * 100);
+    }
+
+    compareBox.addEventListener('pointerdown', function (e) {
+      isDragging = true;
+      compareBox.classList.add('dragging');
+      compareBox.setPointerCapture(e.pointerId);
+      updateFromX(e.clientX);
+    });
+    compareBox.addEventListener('pointermove', function (e) {
+      if (isDragging) updateFromX(e.clientX);
+    });
+    function endDrag() {
+      isDragging = false;
+      compareBox.classList.remove('dragging');
+    }
+    compareBox.addEventListener('pointerup', endDrag);
+    compareBox.addEventListener('pointercancel', endDrag);
+    compareBox.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); setComparePos(comparePct - 5); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); setComparePos(comparePct + 5); }
+    });
+
+    // Quiet footer copy links
+    function wireCopy(id, cmd, i18nKey) {
+      var btn = document.getElementById(id);
+      if (!btn) return;
+      btn.addEventListener('click', function () {
+        if (!navigator.clipboard) return;
+        navigator.clipboard.writeText(cmd).then(function () {
+          var dict = I18N[currentLang] || I18N['zh-CN'];
+          btn.textContent = dict.copied;
+          setTimeout(function () { btn.textContent = (I18N[currentLang] || I18N['zh-CN'])[i18nKey]; }, 1400);
+        });
+      });
+    }
+    wireCopy('copyBuild', 'powershell -ExecutionPolicy Bypass -File .\\build.ps1', 'foot_build');
+    wireCopy('copyRestore', 'powershell -ExecutionPolicy Bypass -File .\\restore-taskbar.ps1', 'foot_restore');
+
+    // Language switcher
+    function applyLang(lang) {
+      if (!I18N[lang]) lang = 'zh-CN';
+      currentLang = lang;
+      var dict = I18N[lang];
+      document.documentElement.lang = lang;
+      document.title = dict.page_title;
+      document.querySelectorAll('[data-i18n]').forEach(function (el) {
+        var key = el.getAttribute('data-i18n');
+        if (dict[key] !== undefined) el.textContent = dict[key];
+      });
+      if (langSelect && langSelect.value !== lang) langSelect.value = lang;
+      try { localStorage.setItem('kora_lang', lang); } catch (e) {}
+    }
+
+    var savedLang = 'zh-CN';
+    try {
+      var stored = localStorage.getItem('kora_lang');
+      if (stored && I18N[stored]) savedLang = stored;
+    } catch (e) {}
+    applyLang(savedLang);
+    setComparePos(50);
+    langSelect.addEventListener('change', function () { applyLang(langSelect.value); });
+
+    // Gentle intro sweep on the Before/After slider so users immediately feel it's interactive
+    (function introSweep() {
+      var start = performance.now();
+      var interacted = false;
+      compareBox.addEventListener('pointerdown', function () { interacted = true; }, { once: true });
+      function tick(now) {
+        if (interacted) return;
+        var t = (now - start) / 1300;
+        if (t >= 1) { setComparePos(50); return; }
+        var offset = Math.sin(t * Math.PI * 2) * 8 * (1 - t);
+        setComparePos(50 + offset);
+        requestAnimationFrame(tick);
+      }
+      setTimeout(function () { requestAnimationFrame(tick); }, 450);
+    })();
+
+    // Scroll reveal observer
+    var reveals = document.querySelectorAll('.reveal');
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('in');
+            io.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.14 });
+      reveals.forEach(function (el) { io.observe(el); });
+    } else {
+      reveals.forEach(function (el) { el.classList.add('in'); });
+    }
+
+    // Demo 1: Live MenuBar telemetry loop
+    (function animMenuBar() {
+      var apps = ['VS Code', 'Finder', 'Edge', 'Terminal'];
+      var cpus = [12, 18, 24, 15];
+      var rams = [41, 46, 74, 43];
+      var vols = ['🔊 68%', '🔊 80%', '🔊 52%', '🔇 0%'];
+      var idx = 0;
+      var appEl = document.getElementById('d1App');
+      var cpuEl = document.getElementById('d1Cpu');
+      var ramEl = document.getElementById('d1Ram');
+      var volEl = document.getElementById('d1Vol');
+      setInterval(function () {
+        idx = (idx + 1) % apps.length;
+        appEl.textContent = apps[idx];
+        cpuEl.textContent = 'CPU ' + cpus[idx] + '%';
+        ramEl.textContent = 'RAM ' + rams[idx] + '%';
+        ramEl.classList.toggle('warm', rams[idx] >= 70);
+        volEl.textContent = vols[idx];
+      }, 2200);
+    })();
+
+    // Demo 2: Smooth 60fps parabolic Dock wave loop (interactive on hover too)
+    (function animDockWave() {
+      var stage = document.getElementById('d2Stage');
+      var slots = Array.prototype.slice.call(document.querySelectorAll('#d2Dock .d2-slot'));
+      var tip = document.getElementById('d2Tip');
+      var manualPos = null;
+      var phase = 0;
+
+      stage.addEventListener('mousemove', function (e) {
+        var rect = document.getElementById('d2Dock').getBoundingClientRect();
+        manualPos = ((e.clientX - rect.left) / rect.width) * (slots.length - 1);
+      });
+      stage.addEventListener('mouseleave', function () { manualPos = null; });
+
+      function frame() {
+        phase += 0.022;
+        var focus = manualPos !== null ? manualPos : ((Math.sin(phase) * 0.5 + 0.5) * (slots.length - 1));
+        var bestIdx = Math.round(Math.max(0, Math.min(slots.length - 1, focus)));
+        for (var i = 0; i < slots.length; i++) {
+          var dist = Math.abs(i - focus);
+          var scale = dist < 1.8 ? (1 + 0.44 * Math.pow(Math.cos((dist / 1.8) * (Math.PI / 2)), 2)) : 1;
+          var size = (38 * scale).toFixed(1) + 'px';
+          var ico = slots[i].querySelector('.d2-ico');
+          ico.style.width = size;
+          ico.style.height = size;
+        }
+        tip.textContent = slots[bestIdx].getAttribute('data-name');
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    })();
+
+    // Demo 3: Smooth Control Center capsule volume + Tray shimmer
+    (function animControlCenter() {
+      var fill = document.getElementById('d3VolFill');
+      var txt = document.getElementById('d3VolTxt');
+      var cells = document.querySelectorAll('#d3Tray .d3-cell');
+      var t = 0;
+      var litIdx = 0;
+      function frame() {
+        t += 0.025;
+        var pct = Math.round(52 + Math.sin(t) * 30);
+        fill.style.width = pct + '%';
+        txt.textContent = pct + '%';
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+      setInterval(function () {
+        cells.forEach(function (c, i) { c.classList.toggle('lit', i === litIdx); });
+        litIdx = (litIdx + 1) % cells.length;
+      }, 650);
+    })();
+
+    // Demo 4: Auto-typing Spotlight loop
+    (function animSpotlight() {
+      var seq = [
+        { q: 'VS Code', r1: 'VS Code', s1: 'Code Editor', r2: 'Terminal', s2: 'Windows Terminal' },
+        { q: 'Edge', r1: 'Microsoft Edge', s1: 'Web Browser', r2: 'Settings', s2: 'Windows Settings' },
+        { q: 'Terminal', r1: 'Windows Terminal', s1: 'Command Line', r2: 'Task Manager', s2: 'System Monitor' }
+      ];
+      var typedEl = document.getElementById('d4Typed');
+      var r1 = document.getElementById('d4Res1');
+      var s1 = document.getElementById('d4Sub1');
+      var r2 = document.getElementById('d4Res2');
+      var s2 = document.getElementById('d4Sub2');
+      var si = 0, ci = 0, deleting = false;
+
+      function step() {
+        var cur = seq[si];
+        if (!deleting) {
+          ci++;
+          typedEl.textContent = cur.q.slice(0, ci);
+          r1.textContent = cur.r1; s1.textContent = cur.s1;
+          r2.textContent = cur.r2; s2.textContent = cur.s2;
+          if (ci >= cur.q.length) {
+            deleting = true;
+            setTimeout(step, 1800);
+            return;
+          }
+          setTimeout(step, 110);
+        } else {
+          ci--;
+          typedEl.textContent = cur.q.slice(0, ci);
+          if (ci <= 0) {
+            deleting = false;
+            si = (si + 1) % seq.length;
+            setTimeout(step, 350);
+            return;
+          }
+          setTimeout(step, 55);
+        }
+      }
+      setTimeout(step, 1000);
+    })();
+  </script>
+</body>
+</html>
