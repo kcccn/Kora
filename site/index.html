@@ -623,6 +623,11 @@
       flex-wrap: wrap;
       gap: 14px;
     }
+    .foot-ai {
+      margin-top: 12px;
+      font-size: 11.5px;
+      color: #52525b;
+    }
     .foot-links {
       display: flex;
       align-items: center;
@@ -873,12 +878,15 @@
   </main>
 
   <footer>
-    <div class="container foot">
-      <span>Copyright © 2026 Kora · MIT</span>
-      <div class="foot-links">
-        <button class="foot-link" id="copyBuild" type="button" data-i18n="foot_build">复制源码编译命令</button>
-        <button class="foot-link" id="copyRestore" type="button" data-i18n="foot_restore">复制任务栏恢复命令</button>
+    <div class="container">
+      <div class="foot">
+        <span>Copyright © 2026 Kora · MIT</span>
+        <div class="foot-links">
+          <button class="foot-link" id="copyBuild" type="button" data-i18n="foot_build">复制源码编译命令</button>
+          <button class="foot-link" id="copyRestore" type="button" data-i18n="foot_restore">复制任务栏恢复命令</button>
+        </div>
       </div>
+      <div class="foot-ai" data-i18n="foot_ai">本项目代码、图标与网页由人类主导并借助 AI 工具协同完成，全部源码公开可自行编译。</div>
     </div>
   </footer>
 
@@ -903,7 +911,8 @@
         s2_num: '免安装', s2: '下载双击即可运行，删除即卸载',
         s3_num: '随时还原', s3: '退出自动恢复原本的任务栏',
         cta_t: '现在就试试 Kora。', cta_d: '不打扰，不留痕迹。', cta_btn: '下载 Kora.exe',
-        foot_build: '复制源码编译命令', foot_restore: '复制任务栏恢复命令', copied: '已复制'
+        foot_build: '复制源码编译命令', foot_restore: '复制任务栏恢复命令', copied: '已复制',
+        foot_ai: '本项目代码、图标与网页由人类主导并借助 AI 工具协同完成，全部源码公开可自行编译。'
       },
       'zh-TW': {
         page_title: 'Kora',
@@ -924,7 +933,8 @@
         s2_num: '免安裝', s2: '下載雙擊即可執行，刪除即移除',
         s3_num: '隨時還原', s3: '結束自動恢復原本的工作列',
         cta_t: '現在就試試 Kora。', cta_d: '不打擾，不留痕跡。', cta_btn: '下載 Kora.exe',
-        foot_build: '複製原始碼編譯指令', foot_restore: '複製工作列還原指令', copied: '已複製'
+        foot_build: '複製原始碼編譯指令', foot_restore: '複製工作列還原指令', copied: '已複製',
+        foot_ai: '本專案程式碼、圖示與網頁由人類主導並借助 AI 工具協同完成，全部原始碼公開可自行編譯。'
       },
       'en': {
         page_title: 'Kora',
@@ -945,7 +955,8 @@
         s2_num: 'No Install', s2: 'Double-click to run, delete to remove',
         s3_num: 'Reversible', s3: 'Your original taskbar returns when you quit',
         cta_t: 'Try Kora today.', cta_d: 'Quiet, light, and completely reversible.', cta_btn: 'Download Kora.exe',
-        foot_build: 'Copy build command', foot_restore: 'Copy restore command', copied: 'Copied'
+        foot_build: 'Copy build command', foot_restore: 'Copy restore command', copied: 'Copied',
+        foot_ai: 'Built with AI-assisted coding and design tools. Fully open source and locally buildable.'
       },
       'ja': {
         page_title: 'Kora',
@@ -966,7 +977,8 @@
         s2_num: 'インストール不要', s2: 'ダブルクリックで起動、削除で完了',
         s3_num: 'いつでも元通り', s3: '終了すると元のタスクバーに自動で戻ります',
         cta_t: '今すぐ Kora を試す。', cta_d: '静かで、軽く、跡も残らない。', cta_btn: 'Kora.exe をダウンロード',
-        foot_build: 'ビルドコマンドをコピー', foot_restore: '復元コマンドをコピー', copied: 'コピー済み'
+        foot_build: 'ビルドコマンドをコピー', foot_restore: '復元コマンドをコピー', copied: 'コピー済み',
+        foot_ai: '本プロジェクトのコード・アイコン・Web サイトは AI ツールの支援を受けて制作されています。ソースはすべて公開されておりローカルでビルド可能です。'
       },
       'ko': {
         page_title: 'Kora',
@@ -987,7 +999,8 @@
         s2_num: '무설치', s2: '더블클릭으로 실행, 삭제하면 끝',
         s3_num: '언제든 복원', s3: '종료하면 원래 작업 표시줄로 돌아옵니다',
         cta_t: '지금 Kora를 만나보세요.', cta_d: '조용하고, 가볍고, 흔적 없이.', cta_btn: 'Kora.exe 다운로드',
-        foot_build: '빌드 명령 복사', foot_restore: '복원 명령 복사', copied: '복사됨'
+        foot_build: '빌드 명령 복사', foot_restore: '복원 명령 복사', copied: '복사됨',
+        foot_ai: '본 프로젝트의 코드, 아이콘 및 웹사이트는 AI 도구의 지원을 받아 제작되었으며, 모든 소스가 공개되어 직접 빌드할 수 있습니다.'
       }
     };
 

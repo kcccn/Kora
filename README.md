@@ -65,6 +65,10 @@ powershell -ExecutionPolicy Bypass -File .\restore-taskbar.ps1
 | `Esc` | 关闭当前弹出的搜索框 / 控制中心 / 托盘浮窗 |
 | `Alt + F4` | 隐藏当前获得焦点的 Kora 窗口。完全退出请使用菜单中的“退出 Kora” |
 
+## AI 工具使用说明
+
+本项目的代码编写、代码审查与缺陷修复、SVG 图标设计以及官方网页制作均在人类主导下借助 AI 工具（如 Antigravity / Gemini 等辅助编程与审查工具）协同完成。所有源码完全公开且零第三方依赖，可随时自行审阅并通过 `build.ps1` 在本地编译验证。
+
 ## 许可证
 
 MIT License — 详见 [LICENSE](LICENSE)。
