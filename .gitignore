@@ -1,0 +1,10 @@
+# Build outputs
+Kora.exe
+*.pdb
+*.user
+
+# Logs & local state
+*.log
+.vs/
+bin/
+obj/
