@@ -129,6 +129,79 @@ namespace Kora
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
+        [DllImport("user32.dll")]
+        public static extern bool IsZoomed(IntPtr hWnd);
+
+        public static bool TrySampleMaximizedTopBarColor(int barHeightPx, IntPtr selfPid, out byte r, out byte g, out byte b)
+        {
+            r = 0; g = 0; b = 0;
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero) return false;
+
+                uint pid;
+                GetWindowThreadProcessId(fg, out pid);
+                if (pid == 0 || (IntPtr)pid == selfPid) return false;
+
+                StringBuilder cls = new StringBuilder(64);
+                GetClassName(fg, cls, cls.Capacity);
+                string c = cls.ToString();
+                if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd")
+                    return false;
+
+                int screenW = GetSystemMetrics(0);
+                int screenH = GetSystemMetrics(1);
+                if (screenW <= 100 || screenH <= 100) return false;
+
+                RECT rect;
+                if (DwmGetWindowAttribute(fg, DWMWA_EXTENDED_FRAME_BOUNDS, out rect, Marshal.SizeOf(typeof(RECT))) != 0
+                    && !GetWindowRect(fg, out rect)) return false;
+
+                // Adapt when the foreground window spans the top of the primary monitor right below the MenuBar
+                bool spansTop = (rect.left <= 12 && rect.right >= screenW - 12 && rect.top <= barHeightPx + 12 && rect.bottom > barHeightPx + 80);
+                if (!spansTop && !IsZoomed(fg)) return false;
+                if (IsZoomed(fg) && (rect.right <= 0 || rect.left >= screenW)) return false;
+
+                int sampleY = Math.Min(screenH - 1, Math.Max(barHeightPx + 4, rect.top + 4));
+                int startX = (int)(screenW * 0.12);
+                int stripW = Math.Max(32, (int)(screenW * 0.76));
+
+                using (Bitmap strip = new Bitmap(stripW, 1, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                {
+                    using (Graphics gr = Graphics.FromImage(strip))
+                    {
+                        gr.CopyFromScreen(startX, sampleY, 0, 0, new System.Drawing.Size(stripW, 1), CopyPixelOperation.SourceCopy);
+                    }
+
+                    const int count = 15;
+                    byte[] rs = new byte[count];
+                    byte[] gs = new byte[count];
+                    byte[] bs = new byte[count];
+                    for (int i = 0; i < count; i++)
+                    {
+                        int x = (int)((stripW - 1) * (i / (double)(count - 1)));
+                        System.Drawing.Color px = strip.GetPixel(x, 0);
+                        rs[i] = px.R;
+                        gs[i] = px.G;
+                        bs[i] = px.B;
+                    }
+                    Array.Sort(rs);
+                    Array.Sort(gs);
+                    Array.Sort(bs);
+                    r = rs[count / 2];
+                    g = gs[count / 2];
+                    b = bs[count / 2];
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogDebug("AdaptiveColor", ex.Message);
+                return false;
+            }
+        }
+
         internal static bool OverlapsDock(RECT window, RECT dock)
         {
             return window.right - window.left > 10 && window.bottom - window.top > 10

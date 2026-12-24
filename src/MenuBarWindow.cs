@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,11 +12,19 @@ namespace Kora
 {
     internal class MenuBarWindow : ReusableWindow
     {
+        private static readonly SolidColorBrush BrushDefaultBg = CreateFrozenBrush(0x98, 0x16, 0x18, 0x20);
+        private static readonly SolidColorBrush BrushDefaultBorder = CreateFrozenBrush(0x28, 0xFF, 0xFF, 0xFF);
         private static readonly SolidColorBrush BrushHoverStrong = CreateFrozenBrush(0x28, 0xFF, 0xFF, 0xFF);
         private static readonly SolidColorBrush BrushHoverSoft = CreateFrozenBrush(0x24, 0xFF, 0xFF, 0xFF);
+        private static readonly SolidColorBrush BrushHoverDarkMode = CreateFrozenBrush(0x18, 0x00, 0x00, 0x00);
         private static readonly SolidColorBrush BrushStatusNormal = CreateFrozenBrush(0x2A, 0xFF, 0xFF, 0xFF);
+        private static readonly SolidColorBrush BrushStatusNormalLight = CreateFrozenBrush(0x18, 0x00, 0x00, 0x00);
         private static readonly SolidColorBrush BrushStatusWarn = CreateFrozenBrush(0x70, 0xF5, 0x9E, 0x0B);
         private static readonly SolidColorBrush BrushStatusHigh = CreateFrozenBrush(0x88, 0xEF, 0x44, 0x44);
+        private static readonly SolidColorBrush BrushFgWhite = CreateFrozenBrush(0xFF, 0xFF, 0xFF, 0xFF);
+        private static readonly SolidColorBrush BrushFgWhiteSoft = CreateFrozenBrush(0xDC, 0xFF, 0xFF, 0xFF);
+        private static readonly SolidColorBrush BrushFgDark = CreateFrozenBrush(0xFF, 0x16, 0x19, 0x22);
+        private static readonly SolidColorBrush BrushFgDarkSoft = CreateFrozenBrush(0xD8, 0x16, 0x19, 0x22);
 
         private static SolidColorBrush CreateFrozenBrush(byte a, byte r, byte g, byte b)
         {
@@ -48,7 +57,16 @@ namespace Kora
         private DateTime _lastNetCheckUtc = DateTime.MinValue;
         private ControlCenterWindow _controlCenter;
         private TrayPopupWindow _trayPopup;
+        private Border _rootBorder;
+        private readonly List<TextBlock> _strongTextBlocks = new List<TextBlock>();
+        private readonly List<TextBlock> _softTextBlocks = new List<TextBlock>();
+        private bool _isLightTheme;
+        private bool _isAdapted;
+        private byte _adaptedR, _adaptedG, _adaptedB;
+        private IntPtr _lastSampledFg = IntPtr.Zero;
+        private DateTime _lastColorSampleUtc = DateTime.MinValue;
         private DispatcherTimer _timer;
+        private DispatcherTimer _colorTimer;
         private bool _appBarRegistered;
         private IntPtr _hwnd = IntPtr.Zero;
 
@@ -117,7 +135,90 @@ namespace Kora
             _timer.Interval = TimeSpan.FromSeconds(1.5);
             _timer.Tick += delegate { RefreshStats(); };
             _timer.Start();
+
+            _colorTimer = new DispatcherTimer();
+            _colorTimer.Interval = TimeSpan.FromMilliseconds(350);
+            _colorTimer.Tick += delegate { UpdateAdaptiveColor(false); };
+            _colorTimer.Start();
+
             RefreshStats();
+        }
+
+        private void UpdateAdaptiveColor(bool force)
+        {
+            if (!IsVisible || _hwnd == IntPtr.Zero) return;
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            DateTime now = DateTime.UtcNow;
+            if (!force && fg == _lastSampledFg && (now - _lastColorSampleUtc).TotalMilliseconds < 1200)
+                return;
+            _lastSampledFg = fg;
+            _lastColorSampleUtc = now;
+
+            double dpiY = 1.0;
+            PresentationSource src = PresentationSource.FromVisual(this);
+            if (src != null && src.CompositionTarget != null)
+                dpiY = src.CompositionTarget.TransformToDevice.M22;
+            int barHeightPx = (int)Math.Ceiling(Height * dpiY);
+
+            byte r, g, b;
+            bool matched = NativeMethods.TrySampleMaximizedTopBarColor(barHeightPx, _selfPid, out r, out g, out b);
+            ApplyAdaptiveBarTheme(matched, r, g, b);
+        }
+
+        private void ApplyAdaptiveBarTheme(bool matched, byte r, byte g, byte b)
+        {
+            if (matched)
+            {
+                if (_isAdapted
+                    && Math.Abs(r - _adaptedR) <= 4
+                    && Math.Abs(g - _adaptedG) <= 4
+                    && Math.Abs(b - _adaptedB) <= 4)
+                {
+                    return;
+                }
+                _isAdapted = true;
+                _adaptedR = r;
+                _adaptedG = g;
+                _adaptedB = b;
+
+                SolidColorBrush bg = CreateFrozenBrush(0xF6, r, g, b);
+                Background = bg;
+                if (_rootBorder != null) _rootBorder.BorderBrush = Brushes.Transparent;
+                NativeMethods.ApplyGlassEffect(
+                    this,
+                    NativeMethods.AccentState.ACCENT_ENABLE_GRADIENT,
+                    NativeMethods.PackABGR(0xF6, r, g, b),
+                    false,
+                    false);
+
+                double lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                SetForegroundTheme(lum > 165.0);
+            }
+            else if (_isAdapted)
+            {
+                _isAdapted = false;
+                Background = BrushDefaultBg;
+                if (_rootBorder != null) _rootBorder.BorderBrush = BrushDefaultBorder;
+                NativeMethods.ApplyGlassEffect(
+                    this,
+                    NativeMethods.AccentState.ACCENT_ENABLE_ACRYLICBLURBEHIND,
+                    NativeMethods.PackABGR(0x99, 0x14, 0x16, 0x1E),
+                    false,
+                    false);
+                SetForegroundTheme(false);
+            }
+        }
+
+        private void SetForegroundTheme(bool lightBg)
+        {
+            if (_isLightTheme == lightBg) return;
+            _isLightTheme = lightBg;
+            SolidColorBrush strong = lightBg ? BrushFgDark : BrushFgWhite;
+            SolidColorBrush soft = lightBg ? BrushFgDarkSoft : BrushFgWhiteSoft;
+            for (int i = 0; i < _strongTextBlocks.Count; i++) _strongTextBlocks[i].Foreground = strong;
+            for (int i = 0; i < _softTextBlocks.Count; i++) _softTextBlocks[i].Foreground = soft;
+            if (_cpuPill != null) _cpuPill.Background = GetStatusBrush(Math.Round(_monitor.CpuPercent));
+            if (_ramPill != null) _ramPill.Background = GetStatusBrush(_monitor.MemoryPercent);
         }
 
         private void EnsureTopAppBarRegistered(bool forceReRegister)
@@ -167,10 +268,11 @@ namespace Kora
 
         private void BuildUI()
         {
-            Border root = new Border();
-            root.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF));
-            root.BorderThickness = new Thickness(0, 0, 0, 1);
-            root.Padding = new Thickness(14, 0, 14, 0);
+            _rootBorder = new Border();
+            _rootBorder.BorderBrush = BrushDefaultBorder;
+            _rootBorder.BorderThickness = new Thickness(0, 0, 0, 1);
+            _rootBorder.Padding = new Thickness(14, 0, 14, 0);
+            Border root = _rootBorder;
 
             Grid grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -189,12 +291,13 @@ namespace Kora
             _activeAppText = new TextBlock
             {
                 Text = "Finder",
-                Foreground = Brushes.White,
+                Foreground = BrushFgWhite,
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 12.5,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(8, 0, 14, 0)
             };
+            _strongTextBlocks.Add(_activeAppText);
             left.Children.Add(_activeAppText);
 
             left.Children.Add(MakeTextMenuItem("聚焦搜索", delegate { _openSpotlight(); }));
@@ -209,13 +312,15 @@ namespace Kora
             StackPanel right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
             // CPU pill
-            _cpuText = new TextBlock { FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+            _cpuText = new TextBlock { FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = BrushFgWhite, VerticalAlignment = VerticalAlignment.Center };
+            _strongTextBlocks.Add(_cpuText);
             _cpuPill = MakePill(_cpuText, "点击打开任务管理器");
             _cpuPill.MouseLeftButtonUp += delegate { try { Process.Start("taskmgr.exe"); } catch { } };
             right.Children.Add(_cpuPill);
 
             // RAM pill
-            _ramText = new TextBlock { FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+            _ramText = new TextBlock { FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = BrushFgWhite, VerticalAlignment = VerticalAlignment.Center };
+            _strongTextBlocks.Add(_ramText);
             _ramPill = MakePill(_ramText, "点击打开任务管理器");
             _ramPill.MouseLeftButtonUp += delegate { try { Process.Start("taskmgr.exe"); } catch { } };
             right.Children.Add(_ramPill);
@@ -226,9 +331,10 @@ namespace Kora
                 Text = "\uE701",
                 FontFamily = new FontFamily("Segoe MDL2 Assets"),
                 FontSize = 11,
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF)),
+                Foreground = BrushFgWhiteSoft,
                 VerticalAlignment = VerticalAlignment.Center
             };
+            _softTextBlocks.Add(_netIcon);
             _netBtn = new Border
             {
                 Child = _netIcon,
@@ -239,7 +345,7 @@ namespace Kora
                 Cursor = Cursors.Hand,
                 ToolTip = "网络"
             };
-            _netBtn.MouseEnter += delegate { _netBtn.Background = BrushHoverStrong; };
+            _netBtn.MouseEnter += delegate { _netBtn.Background = _isLightTheme ? BrushHoverDarkMode : BrushHoverStrong; };
             _netBtn.MouseLeave += delegate { _netBtn.Background = Brushes.Transparent; };
             _netBtn.MouseLeftButtonUp += delegate { try { Process.Start("ms-settings:network"); } catch { } };
             right.Children.Add(_netBtn);
@@ -251,17 +357,19 @@ namespace Kora
                 Text = "\uE767",
                 FontFamily = new FontFamily("Segoe MDL2 Assets"),
                 FontSize = 11,
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF)),
+                Foreground = BrushFgWhiteSoft,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 3, 0)
             };
+            _softTextBlocks.Add(_volIcon);
             _volText = new TextBlock
             {
                 Text = "--%",
                 FontSize = 11,
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF)),
+                Foreground = BrushFgWhiteSoft,
                 VerticalAlignment = VerticalAlignment.Center
             };
+            _softTextBlocks.Add(_volText);
             volRow.Children.Add(_volIcon);
             volRow.Children.Add(_volText);
             _volBtn = new Border
@@ -274,7 +382,7 @@ namespace Kora
                 Cursor = Cursors.Hand,
                 ToolTip = "音量"
             };
-            _volBtn.MouseEnter += delegate { _volBtn.Background = BrushHoverStrong; };
+            _volBtn.MouseEnter += delegate { _volBtn.Background = _isLightTheme ? BrushHoverDarkMode : BrushHoverStrong; };
             _volBtn.MouseLeave += delegate { _volBtn.Background = Brushes.Transparent; };
             _volBtn.MouseLeftButtonUp += delegate { SystemControls.ToggleMute(); RefreshStats(); };
             _volBtn.MouseWheel += delegate(object s, MouseWheelEventArgs e)
@@ -322,10 +430,11 @@ namespace Kora
             _batText = new TextBlock
             {
                 FontSize = 11.5,
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xE8, 0xFF, 0xFF, 0xFF)),
+                Foreground = BrushFgWhiteSoft,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(6, 0, 10, 0)
             };
+            _softTextBlocks.Add(_batText);
             right.Children.Add(_batText);
 
             // Clock
@@ -333,10 +442,11 @@ namespace Kora
             {
                 FontSize = 12,
                 FontWeight = FontWeights.Medium,
-                Foreground = Brushes.White,
+                Foreground = BrushFgWhite,
                 VerticalAlignment = VerticalAlignment.Center,
                 Cursor = Cursors.Hand
             };
+            _strongTextBlocks.Add(_clockText);
             _clockText.MouseLeftButtonUp += delegate
             {
                 try { Process.Start("ms-settings:dateandtime"); } catch { }
@@ -356,11 +466,12 @@ namespace Kora
             {
                 Text = text,
                 FontSize = fontSize,
-                Foreground = Brushes.White,
+                Foreground = BrushFgWhite,
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center
             };
             if (isGlyph) tb.FontFamily = new FontFamily("Segoe MDL2 Assets");
+            _strongTextBlocks.Add(tb);
 
             Border b = new Border
             {
@@ -370,7 +481,7 @@ namespace Kora
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand
             };
-            b.MouseEnter += delegate { b.Background = BrushHoverStrong; };
+            b.MouseEnter += delegate { b.Background = _isLightTheme ? BrushHoverDarkMode : BrushHoverStrong; };
             b.MouseLeave += delegate { b.Background = Brushes.Transparent; };
             return b;
         }
@@ -381,9 +492,10 @@ namespace Kora
             {
                 Text = label,
                 FontSize = 12,
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xD8, 0xFF, 0xFF, 0xFF)),
+                Foreground = BrushFgWhiteSoft,
                 VerticalAlignment = VerticalAlignment.Center
             };
+            _softTextBlocks.Add(tb);
             Border b = new Border
             {
                 Child = tb,
@@ -393,7 +505,7 @@ namespace Kora
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand
             };
-            b.MouseEnter += delegate { b.Background = BrushHoverSoft; };
+            b.MouseEnter += delegate { b.Background = _isLightTheme ? BrushHoverDarkMode : BrushHoverSoft; };
             b.MouseLeave += delegate { b.Background = Brushes.Transparent; };
             b.MouseLeftButtonUp += delegate { onClick(); };
             return b;
@@ -524,17 +636,18 @@ namespace Kora
             _clockText.Text = DateTime.Now.ToString("ddd  HH:mm");
         }
 
-        private static SolidColorBrush GetStatusBrush(double pct)
+        private SolidColorBrush GetStatusBrush(double pct)
         {
             if (pct >= 88) return BrushStatusHigh;
             if (pct >= 72) return BrushStatusWarn;
-            return BrushStatusNormal;
+            return _isLightTheme ? BrushStatusNormalLight : BrushStatusNormal;
         }
 
         protected override void OnClosed(EventArgs e)
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             if (_timer != null) _timer.Stop();
+            if (_colorTimer != null) _colorTimer.Stop();
             if (_controlCenter != null) { _controlCenter.ForceClose(); _controlCenter = null; }
             if (_trayPopup != null) { _trayPopup.ForceClose(); _trayPopup = null; }
             UnregisterTopAppBarSafe();
