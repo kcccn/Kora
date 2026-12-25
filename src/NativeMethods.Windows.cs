@@ -153,6 +153,12 @@ namespace Kora
         [DllImport("user32.dll")]
         private static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
 
+        [DllImport("user32.dll")]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
 
@@ -583,15 +589,67 @@ namespace Kora
             return results;
         }
 
+        private static readonly IntPtr HWND_TOP = IntPtr.Zero;
+
         private static void ActivateWindowReliably(IntPtr hWnd)
         {
-            uint pid;
-            GetWindowThreadProcessId(hWnd, out pid);
-            if (pid != 0) AllowSetForegroundWindow((int)pid);
-            if (!SetForegroundWindow(hWnd) || GetForegroundWindow() != hWnd)
+            if (hWnd == IntPtr.Zero || !IsWindow(hWnd)) return;
+
+            uint targetPid;
+            uint targetThread = GetWindowThreadProcessId(hWnd, out targetPid);
+            if (targetPid != 0) AllowSetForegroundWindow((int)targetPid);
+
+            // Fast path when Kora already owns foreground rights
+            if (SetForegroundWindow(hWnd) && GetForegroundWindow() == hWnd)
             {
                 BringWindowToTop(hWnd);
+                return;
+            }
+
+            // From a WS_EX_NOACTIVATE Dock over a maximized/fullscreen window, Windows
+            // ForegroundLockTimeout blocks plain SetForegroundWindow. Temporarily attach
+            // input queues to the current foreground thread (and target thread) to transfer
+            // foreground & Z-order cleanly without any keybd_event synthesis.
+            IntPtr fg = GetForegroundWindow();
+            uint fgPid;
+            uint fgThread = (fg != IntPtr.Zero) ? GetWindowThreadProcessId(fg, out fgPid) : 0u;
+            uint curThread = GetCurrentThreadId();
+
+            bool attachedFg = false;
+            bool attachedTarget = false;
+            try
+            {
+                if (fgThread != 0 && fgThread != curThread)
+                {
+                    attachedFg = AttachThreadInput(curThread, fgThread, true);
+                }
+                if (targetThread != 0 && targetThread != curThread && targetThread != fgThread)
+                {
+                    attachedTarget = AttachThreadInput(curThread, targetThread, true);
+                }
+
+                BringWindowToTop(hWnd);
+                SetWindowPos(hWnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                SetForegroundWindow(hWnd);
+            }
+            catch { }
+            finally
+            {
+                if (attachedTarget) { try { AttachThreadInput(curThread, targetThread, false); } catch { } }
+                if (attachedFg) { try { AttachThreadInput(curThread, fgThread, false); } catch { } }
+            }
+
+            if (GetForegroundWindow() != hWnd)
+            {
+                // Last-resort Z-order raise for windows buried beneath a fullscreen window
+                bool wasTopmost = (GetWindowLong(hWnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+                if (!wasTopmost)
+                {
+                    SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                    SetWindowPos(hWnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                }
                 SwitchToThisWindow(hWnd, true);
+                SetForegroundWindow(hWnd);
             }
         }
 

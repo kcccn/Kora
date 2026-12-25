@@ -17,7 +17,90 @@ namespace Kora
         private static bool _lastHiddenAllowModifyAutoHide = true;
         private static bool _lastHiddenIncludeSecondaries;
         private static long _lastRehideAttemptMs;
+        private static long _lastWorkAreaReclaimMs;
+        private static bool _hasSavedWorkArea;
+        private static RECT _savedWorkArea;
         private static readonly Stopwatch _taskbarClock = Stopwatch.StartNew();
+
+        private const uint SPI_SETWORKAREA = 0x002F;
+        private const uint SPI_GETWORKAREA = 0x0030;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SystemParametersInfo(uint uiAction, uint uiParam, ref RECT pvParam, uint fWinIni);
+
+        internal static bool ShouldReclaimBottomGap(int boundsBottomPx, int workAreaBottomPx)
+        {
+            int gap = boundsBottomPx - workAreaBottomPx;
+            return gap >= 1 && gap <= 160;
+        }
+
+        private static void TryReclaimAutoHideBottomGap()
+        {
+            try
+            {
+                DisplayMonitorInfo primary = GetPrimaryMonitor();
+                if (primary.BoundsPx.right <= primary.BoundsPx.left || primary.BoundsPx.bottom <= primary.BoundsPx.top)
+                    return;
+
+                RECT cur = new RECT();
+                if (!SystemParametersInfo(SPI_GETWORKAREA, 0, ref cur, 0))
+                    return;
+
+                if (!ShouldReclaimBottomGap(primary.BoundsPx.bottom, cur.bottom))
+                    return;
+
+                RECT original = cur;
+                // Only update bottom edge so MenuBarWindow's top ABE_TOP AppBar inset is preserved.
+                cur.bottom = primary.BoundsPx.bottom;
+                if (SystemParametersInfo(SPI_SETWORKAREA, 0, ref cur, 0))
+                {
+                    lock (_taskbarLock)
+                    {
+                        if (!_hasSavedWorkArea)
+                        {
+                            _savedWorkArea = original;
+                            _hasSavedWorkArea = true;
+                        }
+                    }
+                    LogDebug("Taskbar", "Reclaimed " + (primary.BoundsPx.bottom - original.bottom) + "px bottom work-area gap (RAM-only).");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogDebug("Taskbar", "TryReclaimAutoHideBottomGap error: " + ex.Message);
+            }
+        }
+
+        private static void TryRestoreSavedWorkArea()
+        {
+            RECT saved;
+            bool needRestore;
+            lock (_taskbarLock)
+            {
+                needRestore = _hasSavedWorkArea;
+                saved = _savedWorkArea;
+                _hasSavedWorkArea = false;
+                _lastWorkAreaReclaimMs = 0;
+            }
+            if (!needRestore) return;
+            try
+            {
+                RECT cur = new RECT();
+                if (SystemParametersInfo(SPI_GETWORKAREA, 0, ref cur, 0))
+                {
+                    cur.bottom = saved.bottom;
+                    SystemParametersInfo(SPI_SETWORKAREA, 0, ref cur, 0);
+                }
+                else
+                {
+                    SystemParametersInfo(SPI_SETWORKAREA, 0, ref saved, 0);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogDebug("Taskbar", "TryRestoreSavedWorkArea error: " + ex.Message);
+            }
+        }
 
         public static string GetStateFilePath()
         {
@@ -347,6 +430,7 @@ namespace Kora
                     && IsWindowVisible(primary) && IsWindowEnabled(primary);
                 if (restored)
                 {
+                    TryRestoreSavedWorkArea();
                     lock (_taskbarLock)
                     {
                         _hiddenSecondaryTrays.Clear();
@@ -426,6 +510,24 @@ namespace Kora
                     }
                     if (IsWindowVisible(primary)) ShowWindow(primary, SW_HIDE);
                     if (allowModifyAutoHide && IsWindowEnabled(primary)) EnableWindow(primary, false);
+
+                    if (!IsWindowVisible(primary))
+                    {
+                        bool shouldReclaim = false;
+                        lock (_taskbarLock)
+                        {
+                            long nowMs = _taskbarClock.ElapsedMilliseconds;
+                            if (_lastWorkAreaReclaimMs == 0 || nowMs - _lastWorkAreaReclaimMs >= 500)
+                            {
+                                _lastWorkAreaReclaimMs = nowMs;
+                                shouldReclaim = true;
+                            }
+                        }
+                        if (shouldReclaim)
+                        {
+                            TryReclaimAutoHideBottomGap();
+                        }
+                    }
                 }
 
                 if (includeSecondaries)
@@ -508,6 +610,7 @@ namespace Kora
                     && (actual & ABS_AUTOHIDE) == (state & ABS_AUTOHIDE);
                 if (restored)
                 {
+                    TryRestoreSavedWorkArea();
                     lock (_taskbarLock)
                     {
                         _hiddenSecondaryTrays.Clear();
@@ -570,20 +673,14 @@ namespace Kora
                 uint shellPid = GetExplorerShellPid();
                 if (shellPid == 0) GetWindowThreadProcessId(primary, out shellPid);
 
+                // Never set ABS_AUTOHIDE via ABM_SETSTATE: on Windows 11, ABS_AUTOHIDE == 1 forces
+                // Chromium/Electron maximized windows to stop 2px short of the bottom edge (gray seam)
+                // even when WorkArea.bottom == BoundsPx.bottom. Keep taskbar hidden via SW_HIDE
+                // (+ EnableWindow(false) in managed mode) and reclaim bottom WorkArea in RAM only.
+                ShowWindow(primary, SW_HIDE);
                 if (allowModifyAutoHide)
                 {
-                    APPBARDATA abd = new APPBARDATA();
-                    abd.cbSize = Marshal.SizeOf(typeof(APPBARDATA));
-                    abd.hWnd = primary;
-                    abd.lParam = new IntPtr(originalState | ABS_AUTOHIDE);
-                    SHAppBarMessage(ABM_SETSTATE, ref abd);
-                    ShowWindow(primary, SW_HIDE);
                     EnableWindow(primary, false);
-                }
-                else
-                {
-                    // Zero registry mutation: never invoke ABM_SETSTATE or touch StuckRects3.
-                    ShowWindow(primary, SW_HIDE);
                 }
 
                 HashSet<IntPtr> prevHidden;
@@ -616,26 +713,10 @@ namespace Kora
                     }
                 }
 
-                bool hiddenOk;
-                if (allowModifyAutoHide)
+                bool hiddenOk = !IsWindowVisible(primary);
+                if (!hiddenOk)
                 {
-                    APPBARDATA verifyAbd = new APPBARDATA();
-                    verifyAbd.cbSize = Marshal.SizeOf(typeof(APPBARDATA));
-                    verifyAbd.hWnd = primary;
-                    int actualState = (int)SHAppBarMessage(ABM_GETSTATE, ref verifyAbd).ToUInt64();
-                    hiddenOk = !IsWindowVisible(primary) && (actualState & ABS_AUTOHIDE) != 0;
-                    if (!hiddenOk)
-                    {
-                        LogDebug("Taskbar", "Hide verification failed; visible=" + IsWindowVisible(primary) + " state=" + actualState);
-                    }
-                }
-                else
-                {
-                    hiddenOk = !IsWindowVisible(primary);
-                    if (!hiddenOk)
-                    {
-                        LogDebug("Taskbar", "Ephemeral hide verification failed; visible=" + IsWindowVisible(primary));
-                    }
+                    LogDebug("Taskbar", (allowModifyAutoHide ? "Hide" : "Ephemeral hide") + " verification failed; visible=" + IsWindowVisible(primary));
                 }
 
                 if (hiddenOk)
@@ -649,6 +730,7 @@ namespace Kora
                         _lastHiddenIncludeSecondaries = hideSecondaries;
                         _lastRehideAttemptMs = 0;
                     }
+                    TryReclaimAutoHideBottomGap();
                 }
                 return hiddenOk;
             }

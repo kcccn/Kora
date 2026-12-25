@@ -229,12 +229,14 @@ namespace Kora
             // Detect leftover crash recovery journal / legacy snapshot from a dead process
             DetectLeftoverCrashJournal();
             bool openTrustCenterOnStart = _hasLeftoverCrashJournal;
+            bool autoRestoredOnStart = false;
             if (_hasLeftoverCrashJournal)
             {
-                // Stay in Safe Mode and surface the Crash Recovery Banner instead of silently re-hiding
+                // Stay in Safe Mode (never silently re-hide) and immediately verify/restore the taskbar
                 _config.HidePrimaryTaskbar = false;
                 _config.HideSecondaryTaskbars = false;
                 _config.TrayProxyEnabled = false;
+                autoRestoredOnStart = TryAutoRestoreFromCrashJournal();
             }
 
             RegisterEmergencyHandlers();
@@ -429,6 +431,21 @@ namespace Kora
                         Strings.T(
                             "快捷键 " + hk + " 已被其他程序占用，可在设置与信任中心中修改或通过菜单栏打开聚焦搜索。",
                             "Hotkey " + hk + " is already in use by another app. Change it in Settings & Trust Center or open Spotlight from the Menu Bar."),
+                        ToolTipIcon.Info);
+                }
+                catch { }
+            }
+
+            if (autoRestoredOnStart && _trayIcon != null)
+            {
+                try
+                {
+                    _trayIcon.ShowBalloonTip(
+                        4000,
+                        "Kora",
+                        Strings.T(
+                            "检测到上次异常退出，已自动恢复并校验 Windows 原生任务栏（当前以安全模式运行）。",
+                            "Detected an unexpected previous exit. The native Windows taskbar has been automatically restored and verified (running in Safe Mode)."),
                         ToolTipIcon.Info);
                 }
                 catch { }
@@ -1512,6 +1529,60 @@ namespace Kora
             }
         }
 
+        private static bool TryAutoRestoreFromCrashJournal()
+        {
+            if (!_hasLeftoverCrashJournal) return false;
+            try
+            {
+                NativeMethods.DemoteNonExplorerTrayProxies();
+
+                int restoreState = -1;
+                bool needsStateRestore = false;
+                if (_leftoverJournal != null && _leftoverJournal.MutatedAutoHide
+                    && _leftoverJournal.OriginalTaskbarState >= 0 && _leftoverJournal.OriginalTaskbarState <= 3)
+                {
+                    restoreState = _leftoverJournal.OriginalTaskbarState;
+                    needsStateRestore = true;
+                }
+                else if (_leftoverLegacyState >= 0 && _leftoverLegacyState <= 3)
+                {
+                    restoreState = _leftoverLegacyState;
+                    needsStateRestore = true;
+                }
+
+                bool restored;
+                if (needsStateRestore)
+                {
+                    restored = NativeMethods.ForceRestoreTaskbarStateWithRetry(restoreState, 5, 200);
+                }
+                else
+                {
+                    bool restoreSec = _leftoverJournal != null && _leftoverJournal.HidSecondaryTaskbars;
+                    restored = NativeMethods.RestoreTaskbarVisibilityOnly(restoreSec);
+                }
+
+                if (restored)
+                {
+                    NativeMethods.ClearSavedTaskbarStateFile();
+                    ConfigStore.ClearSessionJournal();
+                    _hasLeftoverCrashJournal = false;
+                    _leftoverJournal = null;
+                    _leftoverLegacyState = -1;
+                    NativeMethods.LogDebug("Recovery", "Auto-restored native taskbar from leftover crash journal on startup.");
+                }
+                else
+                {
+                    NativeMethods.LogDebug("Recovery", "Startup auto-restore could not verify Explorer taskbar; preserving crash journal.");
+                }
+                return restored;
+            }
+            catch (Exception ex)
+            {
+                NativeMethods.LogDebug("Recovery", "TryAutoRestoreFromCrashJournal error: " + ex.Message);
+                return false;
+            }
+        }
+
         private static bool IsJournalFromDeadProcess(SessionJournal journal)
         {
             if (journal == null) return false;
@@ -1927,8 +1998,8 @@ namespace Kora
                 "<Setter Property='Template'>" +
                 "<Setter.Value>" +
                 "<ControlTemplate TargetType='ContextMenu'>" +
-                "<Border Background='#EE1E212B' BorderBrush='#44FFFFFF' BorderThickness='1' CornerRadius='12' Padding='6' Margin='6'>" +
-                "<Border.Effect><DropShadowEffect BlurRadius='18' ShadowDepth='4' Opacity='0.45' Color='Black'/></Border.Effect>" +
+                "<Border Background='#FA222226' BorderBrush='#28FFFFFF' BorderThickness='0.75' CornerRadius='10' Padding='5' Margin='6'>" +
+                "<Border.Effect><DropShadowEffect BlurRadius='20' ShadowDepth='6' Opacity='0.48' Color='Black'/></Border.Effect>" +
                 "<StackPanel IsItemsHost='True' KeyboardNavigation.DirectionalNavigation='Cycle'/>" +
                 "</Border>" +
                 "</ControlTemplate>" +
@@ -1937,14 +2008,14 @@ namespace Kora
                 "</Style>" +
                 "<Style TargetType='MenuItem'>" +
                 "<Setter Property='OverridesDefaultStyle' Value='True'/>" +
-                "<Setter Property='Foreground' Value='#F0FFFFFF'/>" +
+                "<Setter Property='Foreground' Value='#F2FFFFFF'/>" +
                 "<Setter Property='FontFamily' Value='Segoe UI, Microsoft YaHei UI'/>" +
                 "<Setter Property='FontSize' Value='12.5'/>" +
                 "<Setter Property='Cursor' Value='Hand'/>" +
                 "<Setter Property='Template'>" +
                 "<Setter.Value>" +
                 "<ControlTemplate TargetType='MenuItem'>" +
-                "<Border x:Name='Bg' Background='Transparent' CornerRadius='7' Padding='10,6,14,6' Margin='0,1,0,1'>" +
+                "<Border x:Name='Bg' Background='Transparent' CornerRadius='6' Padding='10,5,14,5' Margin='0,1,0,1'>" +
                 "<Grid>" +
                 "<Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
                 "<ContentPresenter x:Name='Icon' Grid.Column='0' ContentSource='Icon' Margin='0,0,8,0' VerticalAlignment='Center'/>" +
@@ -1952,11 +2023,15 @@ namespace Kora
                 "</Grid>" +
                 "</Border>" +
                 "<ControlTemplate.Triggers>" +
+                "<Trigger Property='Icon' Value='{x:Null}'>" +
+                "<Setter TargetName='Icon' Property='Visibility' Value='Collapsed'/>" +
+                "</Trigger>" +
                 "<Trigger Property='IsHighlighted' Value='True'>" +
-                "<Setter TargetName='Bg' Property='Background' Value='#CC0A84FF'/>" +
+                "<Setter TargetName='Bg' Property='Background' Value='#FF0A84FF'/>" +
+                "<Setter Property='Foreground' Value='#FFFFFFFF'/>" +
                 "</Trigger>" +
                 "<Trigger Property='IsEnabled' Value='False'>" +
-                "<Setter Property='Foreground' Value='#70FFFFFF'/>" +
+                "<Setter Property='Foreground' Value='#66FFFFFF'/>" +
                 "</Trigger>" +
                 "</ControlTemplate.Triggers>" +
                 "</ControlTemplate>" +
@@ -1965,25 +2040,37 @@ namespace Kora
                 "</Style>" +
                 "<Style TargetType='ToolTip'>" +
                 "<Setter Property='OverridesDefaultStyle' Value='True'/>" +
-                "<Setter Property='Foreground' Value='#F0FFFFFF'/>" +
+                "<Setter Property='Foreground' Value='#F2FFFFFF'/>" +
                 "<Setter Property='FontFamily' Value='Segoe UI, Microsoft YaHei UI'/>" +
                 "<Setter Property='FontSize' Value='11.5'/>" +
                 "<Setter Property='Template'>" +
                 "<Setter.Value>" +
                 "<ControlTemplate TargetType='ToolTip'>" +
-                "<Border Background='#E61C1F29' BorderBrush='#38FFFFFF' BorderThickness='1' CornerRadius='8' Padding='8,4,8,4'>" +
+                "<Border Background='#FA222226' BorderBrush='#28FFFFFF' BorderThickness='0.75' CornerRadius='8' Padding='8,4,8,4'>" +
                 "<ContentPresenter/>" +
                 "</Border>" +
                 "</ControlTemplate>" +
                 "</Setter.Value>" +
                 "</Setter>" +
                 "</Style>" +
-                "<Style TargetType='Separator'>" +
+                "<Style x:Key='{x:Static MenuItem.SeparatorStyleKey}' TargetType='Separator'>" +
                 "<Setter Property='OverridesDefaultStyle' Value='True'/>" +
+                "<Setter Property='SnapsToDevicePixels' Value='True'/>" +
                 "<Setter Property='Template'>" +
                 "<Setter.Value>" +
                 "<ControlTemplate TargetType='Separator'>" +
-                "<Border Height='1' Background='#22FFFFFF' Margin='8,5,8,5'/>" +
+                "<Border Height='1' Background='#1EFFFFFF' Margin='10,4,10,4'/>" +
+                "</ControlTemplate>" +
+                "</Setter.Value>" +
+                "</Setter>" +
+                "</Style>" +
+                "<Style TargetType='Separator'>" +
+                "<Setter Property='OverridesDefaultStyle' Value='True'/>" +
+                "<Setter Property='SnapsToDevicePixels' Value='True'/>" +
+                "<Setter Property='Template'>" +
+                "<Setter.Value>" +
+                "<ControlTemplate TargetType='Separator'>" +
+                "<Border Height='1' Background='#1EFFFFFF' Margin='10,4,10,4'/>" +
                 "</ControlTemplate>" +
                 "</Setter.Value>" +
                 "</Setter>" +
@@ -2077,8 +2164,19 @@ namespace Kora
 
             // Acquire actual ownership of the single-instance mutex (catching AbandonedMutexException)
             // so a newly launched Kora is not clobbered while an unowned handle can never block recovery.
-            Mutex recovery;
-            if (!TryAcquireInstanceMutex(out recovery)) return;
+            // Retry briefly in case the kernel is still finalizing handle cleanup right after force-kill.
+            Mutex recovery = null;
+            bool gotMutex = false;
+            for (int mAttempt = 0; mAttempt < 5; mAttempt++)
+            {
+                if (TryAcquireInstanceMutex(out recovery))
+                {
+                    gotMutex = true;
+                    break;
+                }
+                Thread.Sleep(150);
+            }
+            if (!gotMutex) return;
             try
             {
                 NativeMethods.DemoteNonExplorerTrayProxies();

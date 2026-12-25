@@ -236,13 +236,14 @@ namespace Kora
                 Check(!Shell.Hidden && !Shell.SecondaryHidden && Shell.CountHiddenSecondaryTaskbars() == 0,
                     "Both primary and secondary visible after ephemeral restore");
 
-                // 3. Explicit opt-in Kora-managed Auto-Hide (primary only, secondary untouched)
+                // 3. Explicit opt-in Kora-managed hide (primary only, secondary untouched; ZERO ABS_AUTOHIDE/ABM_SETSTATE mutation)
                 Shell.State = 0u;
                 Shell.AppBarCalls.Clear();
-                Check(Shell.TryHideTaskbar(0, true, false), "Managed auto-hide primary-only succeeds");
-                Check(Shell.AppBarCalls.Contains(Shell.ABM_SETSTATE) && Shell.State == 1u, "Managed auto-hide sets ABS_AUTOHIDE");
-                Check(Shell.Hidden && Shell.Disabled, "Managed auto-hide hides and disables primary");
-                Check(!Shell.SecondaryHidden && !Shell.SecondaryDisabled, "Managed auto-hide leaves secondary untouched when hideSecondaries=false");
+                Check(Shell.TryHideTaskbar(0, true, false), "Managed hide primary-only succeeds");
+                Check(!Shell.AppBarCalls.Contains(Shell.ABM_SETSTATE) && Shell.State == 0u,
+                    "Managed hide makes ZERO ABM_SETSTATE calls (no 2px Win11 ABS_AUTOHIDE seam)");
+                Check(Shell.Hidden && Shell.Disabled, "Managed hide hides and disables primary");
+                Check(!Shell.SecondaryHidden && !Shell.SecondaryDisabled, "Managed hide leaves secondary untouched when hideSecondaries=false");
 
                 Check(Shell.ForceRestoreTaskbarState(0), "ForceRestoreTaskbarState(0) verifies restore");
                 Check(!Shell.Hidden && !Shell.Disabled && Shell.State == 0u, "Managed restore reverts State=0 and shows primary");

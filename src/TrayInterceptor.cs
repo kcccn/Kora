@@ -50,10 +50,12 @@ namespace Kora
         private const uint NOTIFYICON_VERSION_4 = 4;
         private const int WM_LBUTTONDOWN = 0x0201;
         private const int WM_LBUTTONUP = 0x0202;
+        private const int WM_LBUTTONDBLCLK = 0x0203;
         private const int WM_RBUTTONDOWN = 0x0204;
         private const int WM_RBUTTONUP = 0x0205;
         private const int WM_CONTEXTMENU = 0x007B;
         private const int NIN_SELECT = 0x0400;
+        private const int LeftClickFallbackDelayMs = 160;
 
         private const uint SMTO_ABORTIFHUNG = 0x0002;
         private const uint MSGFLT_ALLOW = 1;
@@ -145,6 +147,7 @@ namespace Kora
         private bool _classRegistered;
         private int _disposed;
         private int _explorerPriorityDepth;
+        private Timer _leftClickFallbackTimer;
 
         public event Action TrayChanged;
 
@@ -420,6 +423,7 @@ namespace Kora
             {
                 uint pid;
                 if (!TryValidateItemForClick(item, out pid)) return false;
+                bool targetWasHidden = !NativeMethods.IsWindowVisible(item.HWnd) || NativeMethods.IsIconic(item.HWnd);
                 NativeMethods.AllowSetForegroundWindow((int)pid);
                 NativeMethods.SetForegroundWindow(item.HWnd);
 
@@ -497,12 +501,119 @@ namespace Kora
                 }
 
                 Log("Sent click right=" + isRightClick + " key=" + item.Key + " ver=" + item.Version + " cbMsg=" + item.CallbackMessage + " uID=" + item.UId);
+                if (!isRightClick)
+                {
+                    ScheduleLeftClickFallback(item, pid, targetWasHidden);
+                }
                 return true;
             }
             catch (Exception ex)
             {
                 Log("SendTrayClick err: " + ex.Message);
                 return false;
+            }
+        }
+
+        private void CancelLeftClickFallback()
+        {
+            Timer old = null;
+            lock (_lock)
+            {
+                old = _leftClickFallbackTimer;
+                _leftClickFallbackTimer = null;
+            }
+            if (old != null)
+            {
+                try { old.Dispose(); } catch { }
+            }
+        }
+
+        private void ScheduleLeftClickFallback(TrayIconItem item, uint expectedPid, bool targetWasHidden)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || item == null || expectedPid == 0) return;
+
+            Timer next = null;
+            next = new Timer(delegate(object state)
+            {
+                try
+                {
+                    lock (_lock)
+                    {
+                        if (_leftClickFallbackTimer != next) return;
+                        _leftClickFallbackTimer = null;
+                    }
+
+                    uint pid;
+                    if (!TryValidateItemForClick(item, out pid) || pid != expectedPid) return;
+
+                    // Skip the double-click fallback if the target process already brought a real
+                    // visible, non-minimized app window to foreground (including when item.HWnd IS
+                    // the main window and it was restored/shown by the first click).
+                    IntPtr fg = NativeMethods.GetForegroundWindow();
+                    uint fgPid = 0;
+                    if (fg != IntPtr.Zero) NativeMethods.GetWindowThreadProcessId(fg, out fgPid);
+                    if (fgPid == pid
+                        && NativeMethods.IsWindowVisible(fg)
+                        && !NativeMethods.IsIconic(fg))
+                    {
+                        bool isAppWindow = (fg != item.HWnd)
+                            || targetWasHidden
+                            || (NativeMethods.GetWindowTextLength(fg) > 0
+                                && (NativeMethods.GetWindowLong(fg, NativeMethods.GWL_EXSTYLE) & NativeMethods.WS_EX_TOOLWINDOW) == 0);
+                        if (isAppWindow) return;
+                    }
+
+                    NativeMethods.AllowSetForegroundWindow((int)pid);
+                    if (item.Version >= NOTIFYICON_VERSION_4)
+                    {
+                        NativeMethods.POINT pt;
+                        NativeMethods.GetCursorPos(out pt);
+                        IntPtr wParamCoords = PackCoordsWParam(pt.X, pt.Y);
+                        IntPtr lpDbl = PackV4EventLParam(item.UId, WM_LBUTTONDBLCLK);
+                        IntPtr lpUp = PackV4EventLParam(item.UId, WM_LBUTTONUP);
+                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParamCoords, lpDbl);
+                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParamCoords, lpUp);
+                    }
+                    else
+                    {
+                        IntPtr wParam = new IntPtr((long)item.UId);
+                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParam, new IntPtr(WM_LBUTTONDBLCLK));
+                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParam, new IntPtr(WM_LBUTTONUP));
+                    }
+
+                    Log("Sent left-click dblclk fallback key=" + item.Key + " ver=" + item.Version);
+                }
+                catch (Exception ex)
+                {
+                    Log("LeftClickFallback err: " + ex.Message);
+                }
+                finally
+                {
+                    try { next.Dispose(); } catch { }
+                }
+            }, null, Timeout.Infinite, Timeout.Infinite);
+
+            Timer previous = null;
+            lock (_lock)
+            {
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    try { next.Dispose(); } catch { }
+                    return;
+                }
+                previous = _leftClickFallbackTimer;
+                _leftClickFallbackTimer = next;
+            }
+            if (previous != null)
+            {
+                try { previous.Dispose(); } catch { }
+            }
+            try
+            {
+                next.Change(LeftClickFallbackDelayMs, Timeout.Infinite);
+            }
+            catch (ObjectDisposedException)
+            {
             }
         }
 
@@ -838,6 +949,7 @@ namespace Kora
 
         private void StopCore(bool notifyChanged)
         {
+            CancelLeftClickFallback();
             IntPtr h = _proxyHwnd;
             bool hadProxy = (h != IntPtr.Zero);
             try

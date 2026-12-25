@@ -1000,6 +1000,35 @@ namespace Kora
             }
         }
 
+        internal static int GetDockAnchorBottomPx(NativeMethods.DisplayMonitorInfo mon)
+        {
+            // When a real visible native Windows taskbar sits at the bottom of the monitor,
+            // WorkAreaPx.bottom sits above it (>= 24px inset). Ignore the thin 1-4px hot-edge
+            // strip reserved under Windows auto-hide (ABS_AUTOHIDE) so the Dock sits flush.
+            int bottomInset = mon.BoundsPx.bottom - mon.WorkAreaPx.bottom;
+            if (bottomInset >= 24 && mon.WorkAreaPx.bottom > mon.BoundsPx.top)
+            {
+                return mon.WorkAreaPx.bottom;
+            }
+            return mon.BoundsPx.bottom;
+        }
+
+        private void RefreshActiveMonitorWorkArea()
+        {
+            if (!_hasActiveMonitor) return;
+            NativeMethods.DisplayMonitorInfo refreshed = _activeMonitor.IsPrimary
+                ? NativeMethods.GetPrimaryMonitor()
+                : NativeMethods.GetMonitorAtPoint(
+                    (_activeMonitor.BoundsPx.left + _activeMonitor.BoundsPx.right) / 2,
+                    (_activeMonitor.BoundsPx.top + _activeMonitor.BoundsPx.bottom) / 2);
+            if (refreshed.WorkAreaPx.bottom != _activeMonitor.WorkAreaPx.bottom
+                || refreshed.WorkAreaPx.top != _activeMonitor.WorkAreaPx.top)
+            {
+                _activeMonitor = refreshed;
+                RecalculateDockGeometry(CanRepositionWindow());
+            }
+        }
+
         private void RecalculateDockGeometry(bool repositionWindow)
         {
             NativeMethods.DisplayMonitorInfo mon = EnsureActiveMonitor();
@@ -1033,7 +1062,7 @@ namespace Kora
                 int targetPxW = (int)Math.Round(Width * monScaleX);
                 int targetPxH = (int)Math.Round(Height * monScaleY);
                 int targetPxLeft = mon.BoundsPx.left + (int)Math.Round((monPxW - targetPxW) / 2.0);
-                int targetPxTop = mon.BoundsPx.bottom - targetPxH;
+                int targetPxTop = GetDockAnchorBottomPx(mon) - targetPxH;
 
                 IntPtr hwnd = new WindowInteropHelper(this).Handle;
                 PresentationSource src = PresentationSource.FromVisual(this);
@@ -1414,8 +1443,9 @@ namespace Kora
             int monCenterX = (mon.BoundsPx.left + mon.BoundsPx.right) / 2;
             int glassWpx = (int)Math.Ceiling(_dockGlass.ActualWidth * monScaleX);
             int glassHpx = (int)Math.Ceiling(_dockGlass.ActualHeight * monScaleY);
+            int anchorBottomPx = GetDockAnchorBottomPx(mon);
             int bottomMarginPx = (int)Math.Round(DockBottomMargin * monScaleY);
-            int dockBottomPx = mon.BoundsPx.bottom - bottomMarginPx;
+            int dockBottomPx = anchorBottomPx - bottomMarginPx;
             NativeMethods.RECT dock = new NativeMethods.RECT
             {
                 left = monCenterX - (glassWpx / 2),
@@ -1435,7 +1465,9 @@ namespace Kora
             bool cursorOnActive = pt.X >= mon.BoundsPx.left && pt.X < mon.BoundsPx.right
                 && pt.Y >= mon.BoundsPx.top && pt.Y < mon.BoundsPx.bottom;
             int hotEdgePx = Math.Max(4, (int)Math.Round(6.0 * monScaleY));
-            if (cursorOnActive && (_isPointerInside || pt.Y >= mon.BoundsPx.bottom - hotEdgePx))
+            bool onBottomHotEdge = (pt.Y >= anchorBottomPx - hotEdgePx && pt.Y <= anchorBottomPx + hotEdgePx)
+                || pt.Y >= mon.BoundsPx.bottom - hotEdgePx;
+            if (cursorOnActive && (_isPointerInside || onBottomHotEdge))
             {
                 _dockPeeking = true;
                 _lastMouseLeaveUtc = DateTime.UtcNow;
@@ -1445,7 +1477,7 @@ namespace Kora
 
             if (_dockPeeking)
             {
-                int keepOpenTopPx = mon.BoundsPx.bottom - (int)Math.Round(115.0 * monScaleY);
+                int keepOpenTopPx = anchorBottomPx - (int)Math.Round(115.0 * monScaleY);
                 bool keepOpenForPreview = previewVisible
                     && _previewWindow.ContainsScreenPointPx(pt.X, pt.Y, (int)Math.Round(24.0 * monScaleY));
                 if ((cursorOnActive && pt.Y >= keepOpenTopPx) || keepOpenForPreview)
@@ -1991,7 +2023,7 @@ namespace Kora
                 : (_effectiveIconSize + 19.0);
             double iconPeakDip = _effectiveIconSize * (_magnificationEnabled ? MaxScale : 1.0) + 14.0;
             double clearanceDip = Math.Max(glassHeight + DockBottomMargin + 10.0, iconPeakDip + DockBottomMargin + 8.0);
-            double anchorBottomYPx = mon.BoundsPx.bottom - Math.Round(clearanceDip * monScaleY);
+            double anchorBottomYPx = GetDockAnchorBottomPx(mon) - Math.Round(clearanceDip * monScaleY);
 
             if (_previewHideTimer != null) _previewHideTimer.Stop();
             DockPreviewWindow preview = EnsurePreviewWindow();
@@ -2955,6 +2987,10 @@ namespace Kora
                         if (_dynamicSlots.Count != prevCount)
                         {
                             RecalculateDockGeometry(CanRepositionWindow());
+                        }
+                        else
+                        {
+                            RefreshActiveMonitorWorkArea();
                         }
                     });
                 }

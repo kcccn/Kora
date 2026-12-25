@@ -9,6 +9,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -50,7 +51,6 @@ namespace Kora
         private static readonly SolidColorBrush BrushBatCharging = CreateFrozenBrush(0xFF, 0x30, 0xD1, 0x58);
         private static readonly SolidColorBrush BrushBatSaver = CreateFrozenBrush(0xFF, 0xFF, 0x9F, 0x0A);
         private static readonly SolidColorBrush BrushBatLow = CreateFrozenBrush(0xFF, 0xFF, 0x45, 0x3A);
-        private static readonly SolidColorBrush BrushMenuIcon = CreateFrozenBrush(0xD8, 0xFF, 0xFF, 0xFF);
 
         private static SolidColorBrush CreateFrozenBrush(byte a, byte r, byte g, byte b)
         {
@@ -69,6 +69,11 @@ namespace Kora
         private readonly IntPtr _selfPid;
 
         private Border _logoBtn;
+        private Rectangle _logoShellBorder;
+        private Rectangle _logoTopBar;
+        private Ellipse _logoDiscBack;
+        private Ellipse _logoDiscFront;
+        private Rectangle _logoDockPill;
         private TextBlock _activeAppText;
         private Border _finderMenuBtn;
         private TextBlock _finderMenuLabel;
@@ -803,6 +808,12 @@ namespace Kora
             if (_ccTopDot != null) _ccTopDot.Background = strong;
             if (_ccBottomDot != null) _ccBottomDot.Background = strong;
 
+            if (_logoShellBorder != null) _logoShellBorder.Stroke = strong;
+            if (_logoTopBar != null) _logoTopBar.Fill = strong;
+            if (_logoDiscBack != null) _logoDiscBack.Fill = strong;
+            if (_logoDiscFront != null) _logoDiscFront.Fill = strong;
+            if (_logoDockPill != null) _logoDockPill.Fill = strong;
+
             if (_batOutline != null) _batOutline.BorderBrush = soft;
             if (_batNub != null) _batNub.Background = soft;
             if (_batBolt != null) _batBolt.Foreground = strong;
@@ -935,9 +946,7 @@ namespace Kora
                 VerticalAlignment = VerticalAlignment.Center
             };
 
-            _logoBtn = MakeMenuButton("\uF8AA", true, 13.5, delegate { ToggleBrandMenu(); });
-            _logoBtn.Padding = new Thickness(8, 3, 8, 3);
-            _logoBtn.ToolTip = "Kora 系统菜单";
+            _logoBtn = BuildLogoButton();
             left.Children.Add(_logoBtn);
 
             _activeAppText = new TextBlock
@@ -1144,6 +1153,93 @@ namespace Kora
             _rootBorder.Child = grid;
             Content = _rootBorder;
             ApplyLocalizedChrome();
+        }
+
+        private Border BuildLogoButton()
+        {
+            Canvas emblem = new Canvas
+            {
+                Width = 15,
+                Height = 15,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                SnapsToDevicePixels = true
+            };
+
+            _logoShellBorder = new Rectangle
+            {
+                Width = 14,
+                Height = 14,
+                RadiusX = 3.6,
+                RadiusY = 3.6,
+                Stroke = BrushFgWhite,
+                StrokeThickness = 1.1,
+                Fill = Brushes.Transparent
+            };
+            Canvas.SetLeft(_logoShellBorder, 0.5);
+            Canvas.SetTop(_logoShellBorder, 0.5);
+
+            _logoTopBar = new Rectangle
+            {
+                Width = 6.5,
+                Height = 1.0,
+                RadiusX = 0.5,
+                RadiusY = 0.5,
+                Fill = BrushFgWhite,
+                Opacity = 0.48
+            };
+            Canvas.SetLeft(_logoTopBar, 4.25);
+            Canvas.SetTop(_logoTopBar, 2.4);
+
+            _logoDiscBack = new Ellipse
+            {
+                Width = 5.4,
+                Height = 5.4,
+                Fill = BrushFgWhite,
+                Opacity = 0.42
+            };
+            Canvas.SetLeft(_logoDiscBack, 3.7);
+            Canvas.SetTop(_logoDiscBack, 4.6);
+
+            _logoDiscFront = new Ellipse
+            {
+                Width = 5.0,
+                Height = 5.0,
+                Fill = BrushFgWhite,
+                Opacity = 0.96
+            };
+            Canvas.SetLeft(_logoDiscFront, 6.3);
+            Canvas.SetTop(_logoDiscFront, 5.4);
+
+            _logoDockPill = new Rectangle
+            {
+                Width = 5.0,
+                Height = 1.2,
+                RadiusX = 0.6,
+                RadiusY = 0.6,
+                Fill = BrushFgWhite,
+                Opacity = 0.55
+            };
+            Canvas.SetLeft(_logoDockPill, 5.0);
+            Canvas.SetTop(_logoDockPill, 11.4);
+
+            emblem.Children.Add(_logoShellBorder);
+            emblem.Children.Add(_logoTopBar);
+            emblem.Children.Add(_logoDiscBack);
+            emblem.Children.Add(_logoDiscFront);
+            emblem.Children.Add(_logoDockPill);
+
+            Border logoBtn = new Border
+            {
+                Child = emblem,
+                Padding = new Thickness(8, 4, 8, 4),
+                CornerRadius = new CornerRadius(5),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                ToolTip = Strings.T("Kora 系统菜单", "Kora System Menu")
+            };
+            AttachMenuButtonBehavior(logoBtn, true, delegate { ToggleBrandMenu(); });
+            return logoBtn;
         }
 
         private Border BuildControlCenterButton()
@@ -1546,61 +1642,43 @@ namespace Kora
             menu.Placement = PlacementMode.Bottom;
             menu.HorizontalOffset = -4;
             menu.VerticalOffset = 3;
+            menu.MinWidth = 196;
 
-            string hkSuffix = !string.IsNullOrEmpty(_spotlightHotkeyLabel) ? ("  (" + _spotlightHotkeyLabel + ")") : "";
-
-            menu.Items.Add(MakeCMItem("\uE946", Strings.T("关于 Kora", "About Kora"), delegate
+            menu.Items.Add(MakeCMItem(Strings.T("关于 Kora", "About Kora"), delegate
             {
                 if (_openSettingsTab != null) _openSettingsTab(3);
                 else SystemControls.OpenSettingsUri("ms-settings:about");
             }));
-            menu.Items.Add(MakeCMItem("\uE770", Strings.T("关于本机", "About This PC"), delegate { SystemControls.OpenSettingsUri("ms-settings:about"); }));
+            menu.Items.Add(MakeCMItem(Strings.T("关于本机", "About This PC"), delegate { SystemControls.OpenSettingsUri("ms-settings:about"); }));
             menu.Items.Add(new Separator());
-            if (_openSettingsTab != null)
+            menu.Items.Add(MakeCMItem(Strings.T("设置…", "Settings…"), delegate
             {
-                menu.Items.Add(MakeCMItem("\uE713", Strings.T("Kora 设置与信任中心…", "Kora Settings & Trust Center…"), delegate { _openSettingsTab(0); }));
-                menu.Items.Add(MakeCMItem("\uEA18", Strings.T("系统与信任状态", "Trust & System Status"), delegate { _openSettingsTab(2); }));
+                if (_openSettingsTab != null) _openSettingsTab(0);
+                else SystemControls.OpenSettingsUri("ms-settings:");
+            }));
+            menu.Items.Add(MakeCMItem(Strings.T("系统与恢复…", "System & Recovery…"), delegate
+            {
+                if (_openSettingsTab != null) _openSettingsTab(2);
+                else SystemControls.OpenSettingsUri("ms-settings:");
+            }));
+            menu.Items.Add(MakeCMItem(Strings.T("任务管理器", "Task Manager"), delegate { try { Process.Start(NativeMethods.GetSystemExePath("taskmgr.exe")); } catch { } }));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(MakeCMItem(Strings.T("显示 / 隐藏程序坞", "Show / Hide Dock"), delegate { _toggleDock(); }));
+            if (_taskbar != null && _taskbar.IsTaskbarHidden)
+            {
+                menu.Items.Add(MakeCMItem(Strings.T("显示原生任务栏", "Show Native Taskbar"), delegate
+                {
+                    if (_taskbar != null && _taskbar.IsTaskbarHidden)
+                    {
+                        _taskbar.Toggle();
+                    }
+                }));
             }
-            menu.Items.Add(MakeCMItem("\uE713", Strings.T("Windows 系统设置…", "Windows Settings…"), delegate { SystemControls.OpenSettingsUri("ms-settings:"); }));
-            menu.Items.Add(MakeCMItem("\uE721", Strings.T("聚焦搜索", "Spotlight") + hkSuffix, delegate { _openSpotlight(); }));
-            menu.Items.Add(MakeCMItem("\uE9D9", Strings.T("活动监视器 (任务管理器)", "Activity Monitor (Task Manager)"), delegate { try { Process.Start(NativeMethods.GetSystemExePath("taskmgr.exe")); } catch { } }));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MakeCMItem("\uE7F4", Strings.T("显示 / 隐藏底部 Dock", "Show / Hide Dock"), delegate { _toggleDock(); }));
-            bool taskbarCurrentlyHidden = _taskbar != null && _taskbar.IsTaskbarHidden;
-            string taskbarMenuText = taskbarCurrentlyHidden
-                ? Strings.T("显示原生任务栏", "Show Native Taskbar")
-                : (_openSettingsTab != null
-                    ? Strings.T("原生任务栏与隐藏设置…", "Native Taskbar Settings…")
-                    : Strings.T("显示 / 隐藏原生任务栏", "Show / Hide Native Taskbar"));
-            menu.Items.Add(MakeCMItem("\uE8A7", taskbarMenuText, delegate
-            {
-                if (_taskbar != null && _taskbar.IsTaskbarHidden)
-                {
-                    _taskbar.Toggle();
-                }
-                else if (_openSettingsTab != null)
-                {
-                    _openSettingsTab(2);
-                }
-                else if (_taskbar != null)
-                {
-                    _taskbar.Toggle();
-                }
-            }));
-            menu.Items.Add(MakeCMItem("\uE8B7", Strings.T("打开 Kora 目录", "Open Kora Folder"), delegate
-            {
-                try
-                {
-                    string dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-                    Process.Start(NativeMethods.GetSystemExePath("explorer.exe"), "\"" + dir + "\"");
-                }
-                catch { }
-            }));
+            menu.Items.Add(MakeCMItem(Strings.T("睡眠", "Sleep"), delegate { SystemControls.SleepSystem(); }));
+            menu.Items.Add(MakeCMItem(Strings.T("锁定屏幕", "Lock Screen"), delegate { SystemControls.LockScreen(); }));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MakeCMItem("\uE708", Strings.T("睡眠", "Sleep"), delegate { SystemControls.SleepSystem(); }));
-            menu.Items.Add(MakeCMItem("\uE72E", Strings.T("锁定屏幕", "Lock Screen"), delegate { SystemControls.LockScreen(); }));
-            menu.Items.Add(new Separator());
-            menu.Items.Add(MakeCMItem("\uE7E8", Strings.T("退出 Kora", "Quit Kora"), delegate { _exitApp(); }));
+            menu.Items.Add(MakeCMItem(Strings.T("退出 Kora", "Quit Kora"), delegate { _exitApp(); }));
 
             menu.Opened += delegate { SetButtonActive(_logoBtn, true); };
             menu.Closed += delegate
@@ -1613,21 +1691,13 @@ namespace Kora
             menu.IsOpen = true;
         }
 
-        private MenuItem MakeCMItem(string iconGlyph, string text, Action onClick)
+        private MenuItem MakeCMItem(string text, Action onClick)
         {
-            MenuItem mi = new MenuItem { Header = text };
-            if (!string.IsNullOrEmpty(iconGlyph))
+            MenuItem mi = new MenuItem
             {
-                mi.Icon = new TextBlock
-                {
-                    Text = iconGlyph,
-                    FontFamily = IconFont,
-                    FontSize = 12,
-                    Foreground = BrushMenuIcon,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    HorizontalAlignment = HorizontalAlignment.Center
-                };
-            }
+                Header = text,
+                Padding = new Thickness(12, 4, 16, 4)
+            };
             mi.Click += delegate { onClick(); };
             return mi;
         }
