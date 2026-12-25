@@ -36,7 +36,7 @@ namespace Kora
         private const string PrivacyPolicyUrl = "https://github.com/kcccn/Kora/blob/main/PRIVACY.md";
         private const string ReleasesApiUrl = "https://api.github.com/repos/kcccn/Kora/releases/latest";
         private const string ReleasesPageUrl = "https://github.com/kcccn/Kora/releases";
-        private const string FallbackAppVersion = "1.1.0";
+        private const string FallbackAppVersion = "1.1.1";
 
         private static readonly FontFamily FontMain = new FontFamily("Segoe UI, Microsoft YaHei UI");
 
