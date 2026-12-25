@@ -1,0 +1,39 @@
+# Created for microsoft/winget-pkgs submission
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.9.0.schema.json
+
+PackageIdentifier: kcccn.Kora
+PackageVersion: 1.1.0
+PackageLocale: zh-CN
+Publisher: Kora Contributors
+PublisherUrl: https://github.com/kcccn/Kora
+PublisherSupportUrl: https://github.com/kcccn/Kora/issues
+PrivacyUrl: https://github.com/kcccn/Kora/blob/main/PRIVACY.md
+PackageName: Kora
+PackageUrl: https://github.com/kcccn/Kora
+License: MIT
+LicenseUrl: https://github.com/kcccn/Kora/blob/main/LICENSE
+Copyright: Copyright (c) 2026 Kora Contributors
+CopyrightUrl: https://github.com/kcccn/Kora/blob/main/LICENSE
+ShortDescription: 轻量级 Windows 10/11 仿 macOS 桌面外壳，零遥测、零第三方依赖、默认安全模式。
+Description: |-
+  Kora 是使用原生 C#/WPF 编写的 Windows 10/11 仿 macOS 桌面外壳，零第三方依赖、零遥测，首次启动默认进入安全模式（不隐藏原生任务栏、不写入注册表），并支持随时一键还原。
+
+  核心特性包括：支持多显示器的顶部毛玻璃菜单栏与交互式日历弹窗、支持多窗口 DWM 实时缩略图预览的 60fps 智能自动隐藏 Dock、集成亮度调节（WMI + DDC/CI）与音频输出设备切换及媒体控制的控制中心、Spotlight 聚焦搜索，以及快捷键和命令行一键任务栏恢复。
+Tags:
+  - desktop
+  - dock
+  - macos
+  - menubar
+  - shell
+  - spotlight
+  - 桌面美化
+  - 任务栏
+ReleaseNotes: |-
+  - 多显示器支持：所有显示器顶部菜单栏，以及 Dock 主屏固定或跟随鼠标所在屏幕显示。
+  - 控制中心升级：新增屏幕亮度调节（笔记本 WMI 与外接显示器 DDC/CI）、音频输出设备切换与媒体播放控制。
+  - 菜单栏日历弹窗：点击菜单栏时间弹出月历卡片，支持月份切换与今日高亮。
+  - Dock 多窗口 DWM 实时预览：悬停运行中应用即可查看各窗口缩略图并快速切换或关闭。
+  - 正式打包发布：提供免管理员权限 Inno Setup 安装/安全卸载程序、MSIX 商店包脚手架与 Winget 清单。
+ReleaseNotesUrl: https://github.com/kcccn/Kora/releases/tag/v1.1.0
+ManifestType: locale
+ManifestVersion: 1.9.0

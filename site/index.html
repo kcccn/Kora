@@ -631,6 +631,7 @@
     .foot-links {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 18px;
     }
     .foot-link {
@@ -638,6 +639,7 @@
       border: none;
       color: #86868b;
       font: inherit;
+      text-decoration: none;
       cursor: pointer;
       padding: 0;
       transition: color 0.15s ease;
@@ -707,7 +709,7 @@
         <h1 data-i18n="hero_title">换一种轻盈，用 Windows。</h1>
         <p data-i18n="hero_sub">顶部菜单栏、智能 Dock 与聚焦搜索，融为一体。</p>
         <a class="btn-blue" href="https://github.com/kcccn/Kora/releases/latest/download/Kora.exe" download="Kora.exe" data-i18n="hero_cta">免费下载</a>
-        <div class="hero-note" data-i18n="hero_note">Windows 10 / 11 · 仅 136 KB · 退出即还原原桌面</div>
+        <div class="hero-note" data-i18n="hero_note">Windows 10 / 11 · 默认零系统改动 · 随时 Ctrl+Alt+Shift+R 一键还原</div>
       </div>
     </section>
 
@@ -744,7 +746,7 @@
           <article class="card reveal">
             <div class="card-copy">
               <h3 data-i18n="f1_t">顶部菜单栏</h3>
-              <p data-i18n="f1_d">时间、电量、音量与系统状态一目了然，始终为窗口留出恰当空间。</p>
+              <p data-i18n="f1_d">时间、电量、音量与系统状态一目了然，始终为窗口留出恰当空间，并直达设置与信任中心。</p>
             </div>
             <div class="demo-stage">
               <div class="d1-bar">
@@ -769,7 +771,7 @@
           <article class="card reveal">
             <div class="card-copy">
               <h3 data-i18n="f2_t">智能 Dock</h3>
-              <p data-i18n="f2_d">专注工作时自动隐去，鼠标滑向底边即刻出现，悬停顺滑放大。</p>
+              <p data-i18n="f2_d">支持自由固定、排序与尺寸调节；专注工作时自动隐去，滑向底边顺滑放大。</p>
             </div>
             <div class="demo-stage" id="d2Stage">
               <div class="d2-wrap">
@@ -788,8 +790,8 @@
           <!-- Card 3: Animated Control Center & Tray -->
           <article class="card reveal">
             <div class="card-copy">
-              <h3 data-i18n="f3_t">控制中心与托盘</h3>
-              <p data-i18n="f3_d">调节声音、查看网络、收纳后台图标，全部收进安静统一的深色卡片。</p>
+              <h3 data-i18n="f3_t">控制中心与信任中心</h3>
+              <p data-i18n="f3_d">声音与网络收进安静的深色卡片；设置与信任中心实时透明可控，托盘代理按需开启。</p>
             </div>
             <div class="demo-stage">
               <div class="d3-row">
@@ -819,7 +821,7 @@
           <article class="card reveal">
             <div class="card-copy">
               <h3 data-i18n="f4_t">聚焦搜索</h3>
-              <p data-i18n="f4_d">按下 Alt + Space，想找的应用或网页，抬手即达。</p>
+              <p data-i18n="f4_d">自定义快捷键（默认 Alt + Space），应用、网址、本地路径与系统命令抬手即达。</p>
             </div>
             <div class="demo-stage">
               <div class="d4-spot">
@@ -852,16 +854,16 @@
       <div class="container">
         <div class="stats reveal">
           <div class="stat">
-            <strong>136 KB</strong>
-            <span data-i18n="s1">比一张照片还要小</span>
+            <strong data-i18n="s1_num">默认零改动</strong>
+            <span data-i18n="s1">默认安全模式运行，绝不静默修改任务栏或注册表</span>
           </div>
           <div class="stat">
-            <strong data-i18n="s2_num">免安装</strong>
-            <span data-i18n="s2">下载双击即可运行，删除即卸载</span>
+            <strong data-i18n="s2_num">零遥测 · 开源</strong>
+            <span data-i18n="s2">零第三方依赖，本地透明存储，支持一键清理全部数据</span>
           </div>
           <div class="stat">
-            <strong data-i18n="s3_num">随时还原</strong>
-            <span data-i18n="s3">退出自动恢复原本的任务栏</span>
+            <strong data-i18n="s3_num">随时一键还原</strong>
+            <span data-i18n="s3">信任中心实时可见，随时 Ctrl+Alt+Shift+R 或 --restore-taskbar 恢复</span>
           </div>
         </div>
       </div>
@@ -871,7 +873,7 @@
     <section class="cta-sec">
       <div class="container">
         <h2 data-i18n="cta_t">现在就试试 Kora。</h2>
-        <p data-i18n="cta_d">不打扰，不留痕迹。</p>
+        <p data-i18n="cta_d">默认安全，透明可控，不留痕迹。</p>
         <a class="btn-blue" href="https://github.com/kcccn/Kora/releases/latest/download/Kora.exe" download="Kora.exe" data-i18n="cta_btn">下载 Kora.exe</a>
       </div>
     </section>
@@ -882,6 +884,8 @@
       <div class="foot">
         <span>Copyright © 2026 Kora · MIT</span>
         <div class="foot-links">
+          <a class="foot-link" href="https://github.com/kcccn/Kora/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer" data-i18n="foot_privacy">隐私政策</a>
+          <a class="foot-link" href="https://github.com/kcccn/Kora" target="_blank" rel="noopener noreferrer">GitHub</a>
           <button class="foot-link" id="copyBuild" type="button" data-i18n="foot_build">复制源码编译命令</button>
           <button class="foot-link" id="copyRestore" type="button" data-i18n="foot_restore">复制任务栏恢复命令</button>
         </div>
@@ -898,20 +902,20 @@
         hero_title: '换一种轻盈，用 Windows。',
         hero_sub: '顶部菜单栏、智能 Dock 与聚焦搜索，融为一体。',
         hero_cta: '免费下载',
-        hero_note: 'Windows 10 / 11 · 仅 136 KB · 退出即还原原桌面',
+        hero_note: 'Windows 10 / 11 · 默认零系统改动 · 随时 Ctrl+Alt+Shift+R 一键还原',
         cmp_before: '开启前', cmp_after: '开启后',
         cmp_hint: '左右拖动，感受桌面变化',
         feat_title: '每一处，都恰到好处。',
-        f1_t: '顶部菜单栏', f1_d: '时间、电量、音量与系统状态一目了然，始终为窗口留出恰当空间。',
-        f2_t: '智能 Dock', f2_d: '专注工作时自动隐去，鼠标滑向底边即刻出现，悬停顺滑放大。',
-        f3_t: '控制中心与托盘', f3_d: '调节声音、查看网络、收纳后台图标，全部收进安静统一的深色卡片。',
+        f1_t: '顶部菜单栏', f1_d: '时间、电量、音量与系统状态一目了然，始终为窗口留出恰当空间，并直达设置与信任中心。',
+        f2_t: '智能 Dock', f2_d: '支持自由固定、排序与尺寸调节；专注工作时自动隐去，滑向底边顺滑放大。',
+        f3_t: '控制中心与信任中心', f3_d: '声音与网络收进安静的深色卡片；设置与信任中心实时透明可控，托盘代理按需开启。',
         d3_bt: '蓝牙', d3_sound: '声音',
-        f4_t: '聚焦搜索', f4_d: '按下 Alt + Space，想找的应用或网页，抬手即达。',
-        s1: '比一张照片还要小',
-        s2_num: '免安装', s2: '下载双击即可运行，删除即卸载',
-        s3_num: '随时还原', s3: '退出自动恢复原本的任务栏',
-        cta_t: '现在就试试 Kora。', cta_d: '不打扰，不留痕迹。', cta_btn: '下载 Kora.exe',
-        foot_build: '复制源码编译命令', foot_restore: '复制任务栏恢复命令', copied: '已复制',
+        f4_t: '聚焦搜索', f4_d: '自定义快捷键（默认 Alt + Space），应用、网址、本地路径与系统命令抬手即达。',
+        s1_num: '默认零改动', s1: '默认安全模式运行，绝不静默修改任务栏或注册表',
+        s2_num: '零遥测 · 开源', s2: '零第三方依赖，本地透明存储，支持一键清理全部数据',
+        s3_num: '随时一键还原', s3: '信任中心实时可见，随时 Ctrl+Alt+Shift+R 或 --restore-taskbar 恢复',
+        cta_t: '现在就试试 Kora。', cta_d: '默认安全，透明可控，不留痕迹。', cta_btn: '下载 Kora.exe',
+        foot_privacy: '隐私政策', foot_build: '复制源码编译命令', foot_restore: '复制任务栏恢复命令', copied: '已复制',
         foot_ai: '本项目代码、图标与网页由人类主导并借助 AI 工具协同完成，全部源码公开可自行编译。'
       },
       'zh-TW': {
@@ -920,20 +924,20 @@
         hero_title: '換一種輕盈，用 Windows。',
         hero_sub: '頂部選單列、智慧 Dock 與聚焦搜尋，融為一體。',
         hero_cta: '免費下載',
-        hero_note: 'Windows 10 / 11 · 僅 136 KB · 結束即還原原桌面',
+        hero_note: 'Windows 10 / 11 · 預設零系統改動 · 隨時 Ctrl+Alt+Shift+R 一鍵還原',
         cmp_before: '開啟前', cmp_after: '開啟後',
         cmp_hint: '左右拖曳，感受桌面變化',
         feat_title: '每一處，都恰到好處。',
-        f1_t: '頂部選單列', f1_d: '時間、電量、音量與系統狀態一目了然，始終為視窗留出恰當空間。',
-        f2_t: '智慧 Dock', f2_d: '專注工作時自動隱去，滑鼠移至底邊即刻出現，懸停順滑放大。',
-        f3_t: '控制中心與系統匣', f3_d: '調整聲音、檢視網路、收納背景圖示，全部收進安靜統一的深色卡片。',
+        f1_t: '頂部選單列', f1_d: '時間、電量、音量與系統狀態一目了然，始終為視窗留出恰當空間，並直達設定與信任中心。',
+        f2_t: '智慧 Dock', f2_d: '支援自由釘選、排序與尺寸調整；專注工作時自動隱去，滑向底邊順滑放大。',
+        f3_t: '控制中心與信任中心', f3_d: '聲音與網路收進安靜的深色卡片；設定與信任中心即時透明可控，系統匣代理按需開啟。',
         d3_bt: '藍牙', d3_sound: '聲音',
-        f4_t: '聚焦搜尋', f4_d: '按下 Alt + Space，想找的應用或網頁，抬手即達。',
-        s1: '比一張照片還要小',
-        s2_num: '免安裝', s2: '下載雙擊即可執行，刪除即移除',
-        s3_num: '隨時還原', s3: '結束自動恢復原本的工作列',
-        cta_t: '現在就試試 Kora。', cta_d: '不打擾，不留痕跡。', cta_btn: '下載 Kora.exe',
-        foot_build: '複製原始碼編譯指令', foot_restore: '複製工作列還原指令', copied: '已複製',
+        f4_t: '聚焦搜尋', f4_d: '自訂快捷鍵（預設 Alt + Space），應用、網址、本機路徑與系統指令抬手即達。',
+        s1_num: '預設零改動', s1: '預設安全模式執行，絕不靜默修改工作列或登錄檔',
+        s2_num: '零遙測 · 開源', s2: '零第三方相依，本機透明儲存，支援一鍵清理全部資料',
+        s3_num: '隨時一鍵還原', s3: '信任中心即時可見，隨時 Ctrl+Alt+Shift+R 或 --restore-taskbar 恢復',
+        cta_t: '現在就試試 Kora。', cta_d: '預設安全，透明可控，不留痕跡。', cta_btn: '下載 Kora.exe',
+        foot_privacy: '隱私政策', foot_build: '複製原始碼編譯指令', foot_restore: '複製工作列還原指令', copied: '已複製',
         foot_ai: '本專案程式碼、圖示與網頁由人類主導並借助 AI 工具協同完成，全部原始碼公開可自行編譯。'
       },
       'en': {
@@ -942,20 +946,20 @@
         hero_title: 'Windows, effortlessly light.',
         hero_sub: 'A clean menu bar, smart Dock, and instant search — all in one.',
         hero_cta: 'Download Free',
-        hero_note: 'Windows 10 / 11 · 136 KB · Restores your desktop on exit',
+        hero_note: 'Windows 10 / 11 · Zero system changes by default · Instant Ctrl+Alt+Shift+R restore',
         cmp_before: 'Before', cmp_after: 'After',
         cmp_hint: 'Drag to compare',
         feat_title: 'Everything in its right place.',
-        f1_t: 'Menu Bar', f1_d: 'Time, battery, volume, and system status at a glance — without ever getting in the way.',
-        f2_t: 'Smart Dock', f2_d: 'Steps aside while you focus and glides back the moment your cursor reaches the edge.',
-        f3_t: 'Control Center & Tray', f3_d: 'Sound, network, and background icons gathered into one calm dark surface.',
+        f1_t: 'Menu Bar', f1_d: 'Time, battery, volume, and system status at a glance — with direct access to Settings & Trust Center.',
+        f2_t: 'Smart Dock', f2_d: 'Pin, reorder, and resize apps freely; steps aside while you focus and glides back at the bottom edge.',
+        f3_t: 'Control & Trust Center', f3_d: 'Sound and network in one calm dark card, plus a live Trust Center with explicit opt-in system controls.',
         d3_bt: 'Bluetooth', d3_sound: 'Sound',
-        f4_t: 'Spotlight', f4_d: 'Press Alt + Space to jump straight to any app or web search.',
-        s1: 'Smaller than a single photo',
-        s2_num: 'No Install', s2: 'Double-click to run, delete to remove',
-        s3_num: 'Reversible', s3: 'Your original taskbar returns when you quit',
-        cta_t: 'Try Kora today.', cta_d: 'Quiet, light, and completely reversible.', cta_btn: 'Download Kora.exe',
-        foot_build: 'Copy build command', foot_restore: 'Copy restore command', copied: 'Copied',
+        f4_t: 'Spotlight', f4_d: 'Customizable shortcut (default Alt + Space) for apps, direct URLs, local paths, system commands, and web search.',
+        s1_num: 'Safe by Default', s1: 'Zero silent taskbar, tray, or registry mutations on launch',
+        s2_num: 'Zero Telemetry', s2: 'Open-source native WPF with local-only settings & one-click purge',
+        s3_num: 'Instant Restore', s3: 'Live Trust Center plus Ctrl+Alt+Shift+R & --restore-taskbar',
+        cta_t: 'Try Kora today.', cta_d: 'Safe by default, transparent, and completely reversible.', cta_btn: 'Download Kora.exe',
+        foot_privacy: 'Privacy Policy', foot_build: 'Copy build command', foot_restore: 'Copy restore command', copied: 'Copied',
         foot_ai: 'Built with AI-assisted coding and design tools. Fully open source and locally buildable.'
       },
       'ja': {
@@ -964,20 +968,20 @@
         hero_title: 'Windows を、もっと軽やかに。',
         hero_sub: 'メニューバー、スマート Dock、そして検索をひとつに。',
         hero_cta: '無料でダウンロード',
-        hero_note: 'Windows 10 / 11 · わずか 136 KB · 終了すればすぐ元通り',
+        hero_note: 'Windows 10 / 11 · 既定でシステム変更ゼロ · Ctrl+Alt+Shift+R で即座に復元',
         cmp_before: '導入前', cmp_after: '導入後',
         cmp_hint: '左右にドラッグして比較',
         feat_title: 'すべてが、ちょうどいい場所に。',
-        f1_t: 'メニューバー', f1_d: '時刻、バッテリー、音量、システム状態をひと目で。ウィンドウを邪魔しません。',
-        f2_t: 'スマート Dock', f2_d: '作業中はすっと隠れ、画面下端にカーソルを移せば滑らかに現れます。',
-        f3_t: 'コントロールセンター', f3_d: '音量調整、ネットワーク、常駐アイコンを落ち着いたダークカードに整理。',
+        f1_t: 'メニューバー', f1_d: '時刻、バッテリー、音量、システム状態をひと目で。設定とトラストセンターへすぐアクセス。',
+        f2_t: 'スマート Dock', f2_d: 'ピン留め・並べ替え・サイズ変更に対応。作業中は自動で隠れ、画面下端で滑らかに拡大。',
+        f3_t: 'コントロール & トラスト', f3_d: '音量とネットワークを静かなダークカードに集約。トレイ連携や復元も透明に管理できます。',
         d3_bt: 'Bluetooth', d3_sound: 'サウンド',
-        f4_t: 'Spotlight 検索', f4_d: 'Alt + Space を押すだけで、使いたいアプリや Web へすぐ届きます。',
-        s1: '写真 1 枚より小さいサイズ',
-        s2_num: 'インストール不要', s2: 'ダブルクリックで起動、削除で完了',
-        s3_num: 'いつでも元通り', s3: '終了すると元のタスクバーに自動で戻ります',
-        cta_t: '今すぐ Kora を試す。', cta_d: '静かで、軽く、跡も残らない。', cta_btn: 'Kora.exe をダウンロード',
-        foot_build: 'ビルドコマンドをコピー', foot_restore: '復元コマンドをコピー', copied: 'コピー済み',
+        f4_t: 'Spotlight 検索', f4_d: '変更可能なショートカット（既定 Alt + Space）でアプリ、URL、ローカルパス、システム操作へ即アクセス。',
+        s1_num: '既定で安全', s1: '起動時にタスクバーやレジストリを無断変更しません',
+        s2_num: 'テレメトリゼロ', s2: '依存関係なしのオープンソース、ローカル設定もワンクリック削除',
+        s3_num: 'いつでも即復元', s3: 'トラストセンターと Ctrl+Alt+Shift+R / --restore-taskbar で確実復旧',
+        cta_t: '今すぐ Kora を試す。', cta_d: '既定で安全、透明、いつでも元通り。', cta_btn: 'Kora.exe をダウンロード',
+        foot_privacy: 'プライバシーポリシー', foot_build: 'ビルドコマンドをコピー', foot_restore: '復元コマンドをコピー', copied: 'コピー済み',
         foot_ai: '本プロジェクトのコード・アイコン・Web サイトは AI ツールの支援を受けて制作されています。ソースはすべて公開されておりローカルでビルド可能です。'
       },
       'ko': {
@@ -986,20 +990,20 @@
         hero_title: 'Windows를 더 가볍게.',
         hero_sub: '메뉴 막대, 스마트 Dock, 빠른 검색을 하나로 담았습니다.',
         hero_cta: '무료 다운로드',
-        hero_note: 'Windows 10 / 11 · 단 136 KB · 종료하면 원래대로 복원',
+        hero_note: 'Windows 10 / 11 · 기본 시스템 변경 없음 · Ctrl+Alt+Shift+R로 즉시 복원',
         cmp_before: '적용 전', cmp_after: '적용 후',
         cmp_hint: '좌우로 드래그해 비교해 보세요',
         feat_title: '모든 것이 딱 알맞은 자리에.',
-        f1_t: '상단 메뉴 막대', f1_d: '시간, 배터리, 볼륨과 시스템 상태를 한눈에 확인하고 창을 가리지 않습니다.',
-        f2_t: '스마트 Dock', f2_d: '집중할 때는 조용히 숨고, 마우스를 하단에 대면 부드럽게 나타납니다.',
-        f3_t: '제어 센터 & 트레이', f3_d: '사운드 조절, 네트워크, 백그라운드 아이콘을 차분한 다크 카드에 모았습니다.',
+        f1_t: '상단 메뉴 막대', f1_d: '시간, 배터리, 볼륨과 시스템 상태를 한눈에 확인하고 설정 및 트러스트 센터로 바로 이동합니다.',
+        f2_t: '스마트 Dock', f2_d: '앱 고정, 순서 변경, 크기 조절을 지원하며 집중할 때는 숨고 하단에서 부드럽게 확대됩니다.',
+        f3_t: '제어 & 트러스트 센터', f3_d: '사운드와 네트워크를 차분한 다크 카드에 모으고, 트레이 프록시와 복원을 투명하게 제어합니다.',
         d3_bt: '블루투스', d3_sound: '사운드',
-        f4_t: '빠른 검색', f4_d: 'Alt + Space만 누르면 원하는 앱과 웹으로 바로 이동합니다.',
-        s1: '사진 한 장보다 작은 크기',
-        s2_num: '무설치', s2: '더블클릭으로 실행, 삭제하면 끝',
-        s3_num: '언제든 복원', s3: '종료하면 원래 작업 표시줄로 돌아옵니다',
-        cta_t: '지금 Kora를 만나보세요.', cta_d: '조용하고, 가볍고, 흔적 없이.', cta_btn: 'Kora.exe 다운로드',
-        foot_build: '빌드 명령 복사', foot_restore: '복원 명령 복사', copied: '복사됨',
+        f4_t: '빠른 검색', f4_d: '사용자 지정 단축키(기본 Alt + Space)로 앱, URL, 로컬 경로, 시스템 명령과 웹 검색을 즉시 실행합니다.',
+        s1_num: '기본 안전 모드', s1: '작업 표시줄과 레지스트리를 무단 변경하지 않습니다',
+        s2_num: '텔레메트리 없음', s2: '외부 의존성 없는 오픈소스, 로컬 데이터 원클릭 삭제',
+        s3_num: '언제든 즉시 복원', s3: '트러스트 센터 및 Ctrl+Alt+Shift+R · --restore-taskbar 지원',
+        cta_t: '지금 Kora를 만나보세요.', cta_d: '기본으로 안전하고, 투명하며, 언제든 되돌릴 수 있습니다.', cta_btn: 'Kora.exe 다운로드',
+        foot_privacy: '개인정보 처리방침', foot_build: '빌드 명령 복사', foot_restore: '복원 명령 복사', copied: '복사됨',
         foot_ai: '본 프로젝트의 코드, 아이콘 및 웹사이트는 AI 도구의 지원을 받아 제작되었으며, 모든 소스가 공개되어 직접 빌드할 수 있습니다.'
       }
     };
@@ -1065,7 +1069,7 @@
       });
     }
     wireCopy('copyBuild', 'powershell -ExecutionPolicy Bypass -File .\\build.ps1', 'foot_build');
-    wireCopy('copyRestore', 'powershell -ExecutionPolicy Bypass -File .\\restore-taskbar.ps1', 'foot_restore');
+    wireCopy('copyRestore', '.\\Kora.exe --restore-taskbar', 'foot_restore');
 
     // Language switcher
     function applyLang(lang) {

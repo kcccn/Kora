@@ -1,0 +1,41 @@
+# Created for microsoft/winget-pkgs submission
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+
+PackageIdentifier: kcccn.Kora
+PackageVersion: 1.1.0
+PackageLocale: en-US
+Publisher: Kora Contributors
+PublisherUrl: https://github.com/kcccn/Kora
+PublisherSupportUrl: https://github.com/kcccn/Kora/issues
+PrivacyUrl: https://github.com/kcccn/Kora/blob/main/PRIVACY.md
+Author: Kora Contributors
+PackageName: Kora
+PackageUrl: https://github.com/kcccn/Kora
+License: MIT
+LicenseUrl: https://github.com/kcccn/Kora/blob/main/LICENSE
+Copyright: Copyright (c) 2026 Kora Contributors
+CopyrightUrl: https://github.com/kcccn/Kora/blob/main/LICENSE
+ShortDescription: Lightweight macOS-inspired desktop shell for Windows 10/11 with zero telemetry and Safe Mode defaults.
+Description: |-
+  Kora is a native C#/WPF macOS-inspired desktop shell for Windows 10 and 11 with zero third-party dependencies, zero telemetry, and a Safe Mode default that leaves the native Windows taskbar untouched until you explicitly opt in.
+
+  Features include a top translucent Menu Bar with interactive Calendar popover and multi-monitor support, a 60fps auto-hiding Dock with live DWM multi-window previews, a Control Center with display brightness (WMI + DDC/CI), audio output device switcher, and media controls, Spotlight search, and instant taskbar recovery via hotkey or `Kora.exe --restore-taskbar`.
+Moniker: kora
+Tags:
+  - desktop
+  - dock
+  - macos
+  - menubar
+  - shell
+  - spotlight
+  - taskbar
+  - windows-11
+ReleaseNotes: |-
+  - Multi-monitor support: Menu Bar across all displays and Primary / Follow-Cursor Dock placement.
+  - Upgraded Control Center: WMI + DDC/CI display brightness control, CoreAudio output device switcher, and WM_APPCOMMAND media controls.
+  - Menu Bar Calendar popover with month navigation and Today highlight.
+  - Dock multi-window live DWM thumbnail previews on hover.
+  - Formal per-user Inno Setup installer with guaranteed taskbar restoration on uninstall, plus MSIX and Winget distribution scaffolds.
+ReleaseNotesUrl: https://github.com/kcccn/Kora/releases/tag/v1.1.0
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0

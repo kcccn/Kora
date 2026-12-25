@@ -15,7 +15,7 @@ namespace Kora
         public static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string lpszClass, string lpszWindow);
 
         [DllImport("shell32.dll", CallingConvention = CallingConvention.StdCall)]
-        public static extern uint SHAppBarMessage(uint dwMessage, ref APPBARDATA pData);
+        public static extern UIntPtr SHAppBarMessage(uint dwMessage, ref APPBARDATA pData);
 
         [DllImport("user32.dll")]
         public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
@@ -29,16 +29,7 @@ namespace Kora
         [DllImport("user32.dll")]
         internal static extern IntPtr GetShellWindow();
 
-        [DllImport("user32.dll")]
-        internal static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
-
-        [DllImport("user32.dll")]
-        private static extern bool GetGUIThreadInfo(uint threadId, ref GUITHREADINFO info);
-
-        [DllImport("user32.dll")]
-        internal static extern bool IsChild(IntPtr parent, IntPtr child);
-
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         internal static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll")]
@@ -55,5 +46,8 @@ namespace Kora
 
         [DllImport("user32.dll")]
         internal static extern bool AllowSetForegroundWindow(int dwProcessId);
+
+        [DllImport("user32.dll")]
+        public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
     }
 }

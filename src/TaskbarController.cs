@@ -15,6 +15,10 @@ namespace Kora
         private readonly DispatcherTimer _timer = new DispatcherTimer();
         private readonly Stopwatch _peek = new Stopwatch();
         private Mode _mode;
+        private bool _needsRestore;
+        public bool ModifiedTaskbar { get; private set; }
+        public bool IsTaskbarHidden { get { return _mode == Mode.Hidden; } }
+        public bool NeedsRestore { get { return _needsRestore; } }
 
         public TaskbarController(Func<bool> canHide, Func<bool> hide, Action keepHidden, Func<bool> restore)
         {
@@ -43,6 +47,8 @@ namespace Kora
             if (_mode == Mode.Stopped || _mode == Mode.Restoring || _mode == Mode.Hidden) return;
             NativeMethods.CancelTrayActivation();
             if (!_canHide()) { SetMode(Mode.Visible); return; }
+            _needsRestore = true;
+            ModifiedTaskbar = true;
             if (_hide()) SetMode(Mode.Hidden);
             else Restore();
         }
@@ -51,13 +57,22 @@ namespace Kora
         {
             SetMode(Mode.Restoring);
             if (!_restore()) return false;
+            _needsRestore = false;
             SetMode(Mode.Visible);
             return true;
         }
 
+        public bool RestoreNow()
+        {
+            if (_mode == Mode.Stopped) return !_needsRestore;
+            NativeMethods.CancelTrayActivation();
+            if (!_needsRestore && _mode == Mode.Visible) return true;
+            return Restore();
+        }
+
         public void Toggle()
         {
-            if (_mode == Mode.Hidden || _mode == Mode.Restoring) Restore();
+            if (_mode == Mode.Hidden || _mode == Mode.Restoring || _mode == Mode.Peeking) Restore();
             else Hide();
         }
 
@@ -90,8 +105,13 @@ namespace Kora
         {
             NativeMethods.CancelTrayActivation();
             SetMode(Mode.Stopped);
-            if (_restore()) return true;
-            if (!_canHide()) startRecovery();
+            if (!_needsRestore) return true;
+            if (_restore())
+            {
+                _needsRestore = false;
+                return true;
+            }
+            if (!_canHide() && startRecovery != null) startRecovery();
             return false;
         }
     }

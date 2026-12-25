@@ -1,0 +1,297 @@
+name: CI & Release
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional release tag (e.g. v1.1.0). Leave empty for manual snapshot tag."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build & Regression Tests (x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Kora.exe
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\build.ps1
+          if (-not (Test-Path .\Kora.exe)) {
+            throw "Kora.exe was not produced by build.ps1"
+          }
+          $vi = (Get-Item .\Kora.exe).VersionInfo
+          Write-Host "Built Kora.exe | Product=$($vi.ProductName) | FileVersion=$($vi.FileVersion) | ProductVersion=$($vi.ProductVersion)"
+
+      - name: Run regression tests
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test
+
+      - name: Upload CI build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kora-ci-win-x64
+          path: |
+            Kora.exe
+          retention-days: 14
+
+  release:
+    name: Package, Attest & Publish Release
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag and versions
+        id: meta
+        shell: pwsh
+        env:
+          GITHUB_REF_VAL: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          GITHUB_SHA_VAL: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = ""
+          $isPrerelease = "false"
+
+          if ($env:GITHUB_REF_VAL -like "refs/tags/v*") {
+            $tag = $env:REF_NAME
+          } elseif (-not [string]::IsNullOrWhiteSpace($env:INPUT_TAG)) {
+            $candidate = $env:INPUT_TAG.Trim()
+            if ($candidate -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$') {
+              throw "Invalid release tag '$candidate'. Expected semver tag like v1.1.0."
+            }
+            $tag = $candidate
+          } else {
+            $ver = "1.1.0"
+            if (Test-Path .\src\AssemblyInfo.cs) {
+              $m = Select-String -Path .\src\AssemblyInfo.cs -Pattern 'AssemblyInformationalVersion\("([^"]+)"\)'
+              if ($m -and $m.Matches.Count -gt 0) {
+                $ver = $m.Matches[0].Groups[1].Value
+              }
+            }
+            $shortSha = $env:GITHUB_SHA_VAL.Substring(0, [Math]::Min(7, $env:GITHUB_SHA_VAL.Length))
+            $tag = "v$ver-dev-$shortSha"
+            $isPrerelease = "true"
+          }
+
+          if ($tag -match '-') {
+            $isPrerelease = "true"
+          }
+
+          $appVersion = $tag.TrimStart('v', 'V')
+          $baseParts = (($appVersion -split '-')[0]) -split '\.'
+          while ($baseParts.Count -lt 4) { $baseParts += "0" }
+          $numericVersion = ($baseParts[0..3] -join '.')
+
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "version=$appVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "numeric_version=$numericVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "prerelease=$isPrerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Resolved release tag=$tag version=$appVersion numeric=$numericVersion prerelease=$isPrerelease"
+
+      - name: Build Kora.exe and verify regression tests
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\build.ps1
+          powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test
+
+      - name: Compile Inno Setup 6 installer
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+          NUMERIC_VERSION: ${{ steps.meta.outputs.numeric_version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $outDir = Join-Path $PWD "release"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          $iscc = $null
+          $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+          if ($cmd) {
+            $iscc = $cmd.Source
+          } elseif (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          } else {
+            throw "Inno Setup 6 compiler (ISCC.exe) not found on runner."
+          }
+
+          Write-Host "Compiling installer with: $iscc"
+          & $iscc `
+            "/DAppVersion=$($env:APP_VERSION)" `
+            "/DAppTag=$($env:RELEASE_TAG)" `
+            "/DAppNumericVersion=$($env:NUMERIC_VERSION)" `
+            "/DOutputDir=$outDir" `
+            "packaging\installer\Kora.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "ISCC failed with exit code $LASTEXITCODE"
+          }
+
+          $expectedSetup = Join-Path $outDir "Kora-Setup-$($env:RELEASE_TAG)-x64.exe"
+          if (-not (Test-Path -LiteralPath $expectedSetup)) {
+            throw "Expected Inno Setup installer not found: $expectedSetup"
+          }
+          Write-Host "Built installer: $expectedSetup ($((Get-Item -LiteralPath $expectedSetup).Length) bytes)"
+
+      - name: Generate Store PNG assets and build MSIX package
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $outDir = Join-Path $PWD "release"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          powershell -ExecutionPolicy Bypass -File .\packaging\msix\generate-store-assets.ps1
+
+          $hasMakeAppx = $null -ne (Get-Command makeappx.exe -ErrorAction SilentlyContinue)
+          if (-not $hasMakeAppx) {
+            $kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
+            if (Test-Path -LiteralPath $kits) {
+              $found = Get-ChildItem -Path $kits -Filter "makeappx.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              $hasMakeAppx = $null -ne $found
+            }
+          }
+
+          if ($hasMakeAppx) {
+            powershell -ExecutionPolicy Bypass -File .\packaging\msix\build-msix.ps1 `
+              -Version $env:RELEASE_TAG `
+              -OutDir $outDir `
+              -StoreUpload
+          } else {
+            Write-Host "::warning::Windows SDK makeappx.exe not found on runner; skipping MSIX package build."
+          }
+
+      - name: Package portable zip and generate SHA256SUMS.txt
+        id: pkg
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stageDir = Join-Path $PWD "stage"
+          $outDir = Join-Path $PWD "release"
+          New-Item -ItemType Directory -Force -Path $stageDir, $outDir | Out-Null
+
+          $bundleFiles = @("Kora.exe", "README.md", "PRIVACY.md", "restore-taskbar.ps1", "LICENSE")
+          foreach ($f in $bundleFiles) {
+            if (-not (Test-Path -LiteralPath $f)) {
+              throw "Required release file missing: $f"
+            }
+            Copy-Item -LiteralPath $f -Destination (Join-Path $stageDir $f) -Force
+          }
+
+          $zipName = "Kora-$($env:RELEASE_TAG)-win-x64.zip"
+          $zipPath = Join-Path $outDir $zipName
+          Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -Force
+
+          $exeCopy = Join-Path $outDir "Kora.exe"
+          Copy-Item -LiteralPath "Kora.exe" -Destination $exeCopy -Force
+
+          $candidateNames = @(
+            "Kora.exe",
+            "Kora-Setup-$($env:RELEASE_TAG)-x64.exe",
+            "Kora-$($env:RELEASE_TAG)-win-x64.zip",
+            "Kora-$($env:RELEASE_TAG)-x64.msix"
+          )
+
+          $hashLines = @()
+          $attestPaths = @()
+          foreach ($name in $candidateNames) {
+            $full = Join-Path $outDir $name
+            if (Test-Path -LiteralPath $full) {
+              $hash = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
+              $hashLines += "$hash  $name"
+              $attestPaths += "release/$name"
+            }
+          }
+
+          $sumsPath = Join-Path $outDir "SHA256SUMS.txt"
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText($sumsPath, (($hashLines -join "`n") + "`n"), $utf8NoBom)
+          $attestPaths += "release/SHA256SUMS.txt"
+
+          "attest_paths<<EOF" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          ($attestPaths -join "`n") | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "EOF" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+          Write-Host "Release artifacts:"
+          Get-ChildItem -Path $outDir | Sort-Object Name | ForEach-Object { Write-Host " - $($_.Name) ($($_.Length) bytes)" }
+          Write-Host "SHA256SUMS.txt:"
+          Get-Content -LiteralPath $sumsPath
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.pkg.outputs.attest_paths }}
+
+      - name: Upload release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kora-release-${{ steps.meta.outputs.tag }}-win-x64
+          path: release/*
+          retention-days: 30
+
+      - name: Publish GitHub Release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          GITHUB_SHA_VAL: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $assets = @(Get-ChildItem -Path "release" -File | Sort-Object Name | ForEach-Object { $_.FullName })
+          if ($assets.Count -eq 0) {
+            throw "No release artifacts found in release/."
+          }
+
+          $exists = $false
+          try {
+            gh release view $env:RELEASE_TAG *> $null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch {
+            $exists = $false
+          }
+
+          if ($exists) {
+            $uploadArgs = @("release", "upload", $env:RELEASE_TAG) + $assets + @("--clobber")
+            & gh @uploadArgs
+          } else {
+            $createArgs = @("release", "create", $env:RELEASE_TAG) + $assets + @(
+              "--target", $env:GITHUB_SHA_VAL,
+              "--title", "Kora $($env:RELEASE_TAG)",
+              "--generate-notes"
+            )
+            if ($env:IS_PRERELEASE -eq "true") {
+              $createArgs += "--prerelease"
+            }
+            & gh @createArgs
+          }
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to publish GitHub Release for $($env:RELEASE_TAG)"
+          }

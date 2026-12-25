@@ -7,22 +7,33 @@ $csc = Join-Path $fw "csc.exe"
 $wpf = Join-Path $fw "WPF"
 $out = Join-Path $root "Kora.exe"
 $iconPath = Join-Path $root "assets\kora.ico"
+$manifestPath = Join-Path $root "assets\kora.manifest"
 
 if (-not (Test-Path $csc)) {
     Write-Error "C# compiler not found at: $csc"
 }
 
 $sources = @(Get-ChildItem -Path (Join-Path $root "src") -Filter "*.cs" -File)
-$options = @("/target:winexe")
+$options = @("/target:winexe", "/highentropyva+")
 if ($Test) {
     $bin = Join-Path $root "bin"
     [void][IO.Directory]::CreateDirectory($bin)
     $out = Join-Path $bin "Kora.Tests.exe"
     $sources = @($sources | Where-Object Name -ne "ShellApi.cs")
     $sources += Get-ChildItem -Path (Join-Path $root "tests") -Filter "*.cs" -File
-    $options = @("/target:exe", "/main:Kora.Regression")
-} elseif (Test-Path $iconPath) {
-    $options += "/win32icon:$iconPath"
+    $options = @("/target:exe", "/highentropyva+", "/main:Kora.Regression")
+} else {
+    if (Test-Path $iconPath) {
+        $options += "/win32icon:$iconPath"
+    }
+    if (Test-Path $manifestPath) {
+        $options += "/win32manifest:$manifestPath"
+    }
+}
+
+$cscHelp = (& $csc /? 2>&1 | Out-String)
+if ($cscHelp -match "/deterministic") {
+    $options += "/deterministic"
 }
 
 & $csc /nologo /optimize+ /platform:x64 /out:$out @options `
@@ -32,7 +43,8 @@ if ($Test) {
     /r:"$fw\System.Xaml.dll" `
     /r:"$fw\System.Drawing.dll" `
     /r:"$fw\System.Windows.Forms.dll" `
-    /r:"$fw\Microsoft.CSharp.dll" `
+    /r:"$fw\System.Runtime.Serialization.dll" `
+    /r:"$fw\System.Management.dll" `
     $sources.FullName
 
 if ($LASTEXITCODE -eq 0) {

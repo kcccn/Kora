@@ -1,21 +1,49 @@
 using System;
-using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace Kora
 {
     internal static partial class NativeMethods
     {
+        public const long MaxLogFileBytes = 2 * 1024 * 1024;
+        private static volatile bool _redactTrayTooltips = true;
+
         public static bool DebugLoggingEnabled { get; set; }
+        public static bool RedactTrayTooltips
+        {
+            get { return _redactTrayTooltips; }
+            set { _redactTrayTooltips = value; }
+        }
         private static readonly object _logLock = new object();
+
+        internal static void AppendLogLineWithRotation(string path, string line, object syncLock, long maxBytes)
+        {
+            if (string.IsNullOrEmpty(path) || line == null) return;
+            long limit = maxBytes > 0 ? maxBytes : MaxLogFileBytes;
+            object gate = syncLock ?? _logLock;
+            try
+            {
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                lock (gate)
+                {
+                    FileInfo info = new FileInfo(path);
+                    if (info.Exists && info.Length >= limit)
+                    {
+                        string backup = path + ".1";
+                        if (File.Exists(backup)) File.Delete(backup);
+                        File.Move(path, backup);
+                    }
+                    File.AppendAllText(path, line, Encoding.UTF8);
+                }
+            }
+            catch { }
+        }
 
         public static void LogDebug(string category, string message)
         {
@@ -23,14 +51,49 @@ namespace Kora
             try
             {
                 string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kora");
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
                 string path = Path.Combine(dir, "kora-debug.log");
-                lock (_logLock)
-                {
-                    File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " [" + category + "] " + message + "\r\n");
-                }
+                string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " [" + category + "] " + message + "\r\n";
+                AppendLogLineWithRotation(path, line, _logLock, MaxLogFileBytes);
             }
             catch { }
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern int SHEmptyRecycleBinW(IntPtr hwnd, string pszRootPath, uint dwFlags);
+
+        /// <summary>
+        /// Opens the native Windows Recycle Bin confirmation dialog to empty the Recycle Bin.
+        /// Never passes SHERB_NOCONFIRMATION so user files are never silently deleted.
+        /// </summary>
+        public static bool EmptyRecycleBin(IntPtr ownerHwnd)
+        {
+            try
+            {
+                return SHEmptyRecycleBinW(ownerHwnd, null, 0u) == 0;
+            }
+            catch (Exception ex)
+            {
+                LogDebug("RecycleBin", ex.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Resolves a Windows system executable to its full trusted path under System32 or Windows
+        /// to prevent untrusted search path hijacking (CWE-426).
+        /// </summary>
+        public static string GetSystemExePath(string exeName)
+        {
+            if (string.IsNullOrWhiteSpace(exeName)) return exeName;
+            try
+            {
+                string sysCandidate = Path.Combine(Environment.SystemDirectory, exeName);
+                if (File.Exists(sysCandidate)) return sysCandidate;
+                string winCandidate = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), exeName);
+                if (File.Exists(winCandidate)) return winCandidate;
+            }
+            catch { }
+            return exeName;
         }
 
         // DWM Rounded Corners & Dark Mode
@@ -42,7 +105,7 @@ namespace Kora
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
-        // SetWindowCompositionAttribute (Acrylic / BlurBehind — same approach as TranslucentTB)
+        // SetWindowCompositionAttribute (Acrylic / BlurBehind)
         [StructLayout(LayoutKind.Sequential)]
         public struct AccentPolicy
         {
@@ -67,7 +130,7 @@ namespace Kora
         {
             public int Attribute;
             public IntPtr Data;
-            public int SizeOfData;
+            public IntPtr SizeOfData;
         }
 
         public const int WCA_ACCENT_POLICY = 19;
@@ -75,10 +138,46 @@ namespace Kora
         [DllImport("user32.dll")]
         public static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
 
-        // Extended Window Styles
+        // Extended Window Styles & Messages
         public const int GWL_EXSTYLE = -20;
+        public const int WS_EX_TOPMOST = 0x00000008;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
+        public const int WS_EX_APPWINDOW = 0x00040000;
         public const int WS_EX_NOACTIVATE = 0x08000000;
+        public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+        public const int DWMWA_CLOAKED = 14;
+        public const uint GW_HWNDNEXT = 2;
+        public const uint GW_OWNER = 4;
+        public const uint WM_CLOSE = 0x0010;
+        public const uint WM_GETICON = 0x007F;
+        public const int WM_DPICHANGED = 0x02E0;
+        public const uint WM_APPCOMMAND = 0x0319;
+        public const int APPCOMMAND_MEDIA_NEXTTRACK = 11;
+        public const int APPCOMMAND_MEDIA_PREVIOUSTRACK = 12;
+        public const int APPCOMMAND_MEDIA_PLAY_PAUSE = 14;
+        private const uint SMTO_ABORTIFHUNG = 0x0002;
+
+        public const int SW_HIDE = 0;
+        public const int SW_SHOW = 5;
+        public const int SW_MINIMIZE = 6;
+        public const int SW_RESTORE = 9;
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int attrValue, int attrSize);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT bounds, int size);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr SendMessageTimeout(
+            IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam,
+            uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
+
+        [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")]
+        private static extern IntPtr GetClassLongPtr64(IntPtr hWnd, int nIndex);
 
         [DllImport("user32.dll")]
         public static extern int GetWindowLong(IntPtr hwnd, int index);
@@ -91,7 +190,35 @@ namespace Kora
         public const uint MOD_ALT = 0x0001;
         public const uint MOD_CONTROL = 0x0002;
         public const uint MOD_SHIFT = 0x0004;
+        public const uint MOD_WIN = 0x0008;
+        public const uint MOD_NOREPEAT = 0x4000;
         public const uint VK_SPACE = 0x20;
+        public const uint VK_R = 0x52;
+
+        public static string FormatHotkeyDisplay(uint modifiers, uint vk)
+        {
+            if (vk == 0) return "";
+            System.Collections.Generic.List<string> parts = new System.Collections.Generic.List<string>();
+            if ((modifiers & MOD_CONTROL) != 0) parts.Add("Ctrl");
+            if ((modifiers & MOD_ALT) != 0) parts.Add("Alt");
+            if ((modifiers & MOD_SHIFT) != 0) parts.Add("Shift");
+            if ((modifiers & MOD_WIN) != 0) parts.Add("Win");
+
+            string keyName;
+            if (vk == 0x20) keyName = "Space";
+            else if (vk == 0x09) keyName = "Tab";
+            else if (vk == 0x0D) keyName = "Enter";
+            else if (vk == 0x1B) keyName = "Esc";
+            else if (vk == 0x08) keyName = "Backspace";
+            else if (vk == 0x2E) keyName = "Delete";
+            else if (vk == 0xC0) keyName = "`";
+            else if ((vk >= 0x30 && vk <= 0x39) || (vk >= 0x41 && vk <= 0x5A)) keyName = ((char)vk).ToString();
+            else if (vk >= 0x70 && vk <= 0x87) keyName = "F" + (vk - 0x70 + 1);
+            else keyName = ((System.Windows.Forms.Keys)vk).ToString();
+
+            parts.Add(keyName);
+            return string.Join("+", parts.ToArray());
+        }
 
         [DllImport("user32.dll")]
         public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -99,19 +226,17 @@ namespace Kora
         [DllImport("user32.dll")]
         public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
-        // Window management
+        // Window geometry & input
         public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
         [DllImport("user32.dll")]
-        public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+        public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
 
         [DllImport("user32.dll")]
         public static extern bool IsIconic(IntPtr hWnd);
 
-        private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT bounds, int size);
+        [DllImport("user32.dll")]
+        public static extern bool IsZoomed(IntPtr hWnd);
 
         [DllImport("user32.dll")]
         public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
@@ -123,136 +248,6 @@ namespace Kora
             public int Y;
         }
 
-        [DllImport("user32.dll")]
-        public static extern bool GetCursorPos(out POINT lpPoint);
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
-
-        [DllImport("user32.dll")]
-        public static extern bool IsZoomed(IntPtr hWnd);
-
-        public static bool TrySampleMaximizedTopBarColor(int barHeightPx, IntPtr selfPid, out byte r, out byte g, out byte b)
-        {
-            r = 0; g = 0; b = 0;
-            try
-            {
-                IntPtr fg = GetForegroundWindow();
-                if (fg == IntPtr.Zero) return false;
-
-                uint pid;
-                GetWindowThreadProcessId(fg, out pid);
-                if (pid == 0 || (IntPtr)pid == selfPid) return false;
-
-                StringBuilder cls = new StringBuilder(64);
-                GetClassName(fg, cls, cls.Capacity);
-                string c = cls.ToString();
-                if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd")
-                    return false;
-
-                int screenW = GetSystemMetrics(0);
-                int screenH = GetSystemMetrics(1);
-                if (screenW <= 100 || screenH <= 100) return false;
-
-                RECT rect;
-                if (DwmGetWindowAttribute(fg, DWMWA_EXTENDED_FRAME_BOUNDS, out rect, Marshal.SizeOf(typeof(RECT))) != 0
-                    && !GetWindowRect(fg, out rect)) return false;
-
-                // Adapt when the foreground window spans the top of the primary monitor right below the MenuBar
-                bool spansTop = (rect.left <= 12 && rect.right >= screenW - 12 && rect.top <= barHeightPx + 12 && rect.bottom > barHeightPx + 80);
-                if (!spansTop && !IsZoomed(fg)) return false;
-                if (IsZoomed(fg) && (rect.right <= 0 || rect.left >= screenW)) return false;
-
-                int sampleY = Math.Min(screenH - 1, Math.Max(barHeightPx + 4, rect.top + 4));
-                int startX = (int)(screenW * 0.12);
-                int stripW = Math.Max(32, (int)(screenW * 0.76));
-
-                using (Bitmap strip = new Bitmap(stripW, 1, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
-                {
-                    using (Graphics gr = Graphics.FromImage(strip))
-                    {
-                        gr.CopyFromScreen(startX, sampleY, 0, 0, new System.Drawing.Size(stripW, 1), CopyPixelOperation.SourceCopy);
-                    }
-
-                    const int count = 15;
-                    byte[] rs = new byte[count];
-                    byte[] gs = new byte[count];
-                    byte[] bs = new byte[count];
-                    for (int i = 0; i < count; i++)
-                    {
-                        int x = (int)((stripW - 1) * (i / (double)(count - 1)));
-                        System.Drawing.Color px = strip.GetPixel(x, 0);
-                        rs[i] = px.R;
-                        gs[i] = px.G;
-                        bs[i] = px.B;
-                    }
-                    Array.Sort(rs);
-                    Array.Sort(gs);
-                    Array.Sort(bs);
-                    r = rs[count / 2];
-                    g = gs[count / 2];
-                    b = bs[count / 2];
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                LogDebug("AdaptiveColor", ex.Message);
-                return false;
-            }
-        }
-
-        internal static bool OverlapsDock(RECT window, RECT dock)
-        {
-            return window.right - window.left > 10 && window.bottom - window.top > 10
-                && window.left < dock.right && window.right > dock.left
-                && window.top < dock.bottom && window.bottom > dock.top;
-        }
-
-        public static bool IsForegroundOverlappingDock(RECT dock, IntPtr selfPid)
-        {
-            try
-            {
-                IntPtr fg = GetForegroundWindow();
-                if (fg == IntPtr.Zero) return false;
-
-                uint pid;
-                GetWindowThreadProcessId(fg, out pid);
-                if (pid == 0 || (IntPtr)pid == selfPid) return false;
-
-                StringBuilder cls = new StringBuilder(64);
-                GetClassName(fg, cls, cls.Capacity);
-                string c = cls.ToString();
-                if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd")
-                    return false;
-
-                RECT r;
-                if (DwmGetWindowAttribute(fg, DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) != 0
-                    && !GetWindowRect(fg, out r)) return false;
-                return OverlapsDock(r, dock);
-            }
-            catch (Exception ex)
-            {
-                LogDebug("DockOverlap", ex.Message);
-            }
-            return false;
-        }
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        public static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
-
-        public const int SW_HIDE = 0;
-
-        // AppBar (SHAppBarMessage) — reserves screen work area so desktop icons & maximized windows don't overlap MenuBar
-        public const uint ABM_NEW = 0x00000000;
-        public const uint ABM_REMOVE = 0x00000001;
-        public const uint ABM_QUERYPOS = 0x00000002;
-        public const uint ABM_SETPOS = 0x00000003;
-        public const uint ABM_GETSTATE = 0x00000004;
-        public const uint ABM_SETSTATE = 0x0000000A;
-        public const int ABS_AUTOHIDE = 0x0000001;
-        public const uint ABE_TOP = 1;
-
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
         {
@@ -262,6 +257,39 @@ namespace Kora
             public int bottom;
         }
 
+        [DllImport("user32.dll")]
+        public static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        public static extern int GetWindowTextLength(IntPtr hWnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+
+        [DllImport("user32.dll")]
+        public static extern int GetSystemMetrics(int nIndex);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern uint RegisterWindowMessage(string lpString);
+
+        // AppBar (SHAppBarMessage)
+        public const uint ABM_NEW = 0x00000000;
+        public const uint ABM_REMOVE = 0x00000001;
+        public const uint ABM_QUERYPOS = 0x00000002;
+        public const uint ABM_SETPOS = 0x00000003;
+        public const uint ABM_GETSTATE = 0x00000004;
+        public const uint ABM_SETSTATE = 0x0000000A;
+        public const int ABS_AUTOHIDE = 0x0000001;
+        public const uint ABE_TOP = 1;
+        public const int ABN_POSCHANGED = 1;
+        public const int ABN_FULLSCREENAPP = 2;
+
         [StructLayout(LayoutKind.Sequential)]
         public struct APPBARDATA
         {
@@ -270,42 +298,96 @@ namespace Kora
             public uint uCallbackMessage;
             public uint uEdge;
             public RECT rc;
-            public int lParam;
+            public IntPtr lParam;
         }
 
-        [DllImport("user32.dll")]
-        public static extern int GetSystemMetrics(int nIndex);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        public static extern uint RegisterWindowMessage(string lpString);
-
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
+        public static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
+        public static readonly IntPtr HWND_BROADCAST = new IntPtr(0xFFFF);
+        public const uint SWP_NOSIZE = 0x0001;
+        public const uint SWP_NOMOVE = 0x0002;
+        public const uint SWP_NOZORDER = 0x0004;
         public const uint SWP_NOACTIVATE = 0x0010;
         public const uint SWP_SHOWWINDOW = 0x0040;
 
-        public static void RegisterTopAppBar(IntPtr hwnd, int heightPx, uint callbackMsg)
+        private static RECT GetPrimaryMonitorBoundsPx()
         {
-            if (hwnd == IntPtr.Zero) return;
+            RECT bounds = new RECT();
+            bounds.left = 0;
+            bounds.top = 0;
+            bounds.right = GetSystemMetrics(0); // SM_CXSCREEN
+            bounds.bottom = GetSystemMetrics(1); // SM_CYSCREEN
+            return bounds;
+        }
+
+        public static bool RegisterTopAppBar(IntPtr hwnd, int heightPx, uint callbackMsg)
+        {
+            return RegisterTopAppBar(hwnd, heightPx, callbackMsg, true);
+        }
+
+        public static bool RegisterTopAppBar(IntPtr hwnd, int heightPx, uint callbackMsg, bool forceTopmost)
+        {
+            return RegisterTopAppBarForMonitor(hwnd, GetPrimaryMonitorBoundsPx(), heightPx, callbackMsg, forceTopmost);
+        }
+
+        public static bool RegisterTopAppBarForMonitor(IntPtr hwnd, RECT monitorBoundsPx, int heightPx, uint callbackMsg, bool forceTopmost)
+        {
+            if (hwnd == IntPtr.Zero) return false;
             try
             {
                 APPBARDATA abd = new APPBARDATA();
                 abd.cbSize = Marshal.SizeOf(typeof(APPBARDATA));
                 abd.hWnd = hwnd;
                 abd.uCallbackMessage = callbackMsg;
-                SHAppBarMessage(ABM_NEW, ref abd);
+                if (SHAppBarMessage(ABM_NEW, ref abd) == UIntPtr.Zero)
+                    return false;
 
-                int screenW = GetSystemMetrics(0); // SM_CXSCREEN
+                PositionTopAppBarForMonitor(hwnd, monitorBoundsPx, heightPx, forceTopmost);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static void PositionTopAppBar(IntPtr hwnd, int heightPx)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            bool keepTopmost = (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+            PositionTopAppBarForMonitor(hwnd, GetPrimaryMonitorBoundsPx(), heightPx, keepTopmost);
+        }
+
+        public static void PositionTopAppBarForMonitor(IntPtr hwnd, RECT monitorBoundsPx, int heightPx, bool forceTopmost)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                int safeHeight = Math.Max(1, heightPx);
+                int monitorW = monitorBoundsPx.right - monitorBoundsPx.left;
+                if (monitorW <= 0) return;
+
+                APPBARDATA abd = new APPBARDATA();
+                abd.cbSize = Marshal.SizeOf(typeof(APPBARDATA));
+                abd.hWnd = hwnd;
                 abd.uEdge = ABE_TOP;
-                abd.rc.left = 0;
-                abd.rc.top = 0;
-                abd.rc.right = screenW;
-                abd.rc.bottom = heightPx;
+                abd.rc.left = monitorBoundsPx.left;
+                abd.rc.top = monitorBoundsPx.top;
+                abd.rc.right = monitorBoundsPx.right;
+                abd.rc.bottom = monitorBoundsPx.top + safeHeight;
 
                 SHAppBarMessage(ABM_QUERYPOS, ref abd);
-                abd.rc.bottom = abd.rc.top + heightPx;
+                abd.rc.bottom = abd.rc.top + safeHeight;
                 SHAppBarMessage(ABM_SETPOS, ref abd);
 
-                SetWindowPos(hwnd, HWND_TOPMOST, abd.rc.left, abd.rc.top, abd.rc.right - abd.rc.left, abd.rc.bottom - abd.rc.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                int w = abd.rc.right - abd.rc.left;
+                int h = abd.rc.bottom - abd.rc.top;
+                if (w <= 0 || h <= 0) return;
+
+                uint flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
+                if (!forceTopmost) flags |= SWP_NOZORDER;
+                SetWindowPos(hwnd, forceTopmost ? HWND_TOPMOST : IntPtr.Zero, abd.rc.left, abd.rc.top, w, h, flags);
             }
             catch { }
         }
@@ -323,291 +405,69 @@ namespace Kora
             catch { }
         }
 
-        public static string GetStateFilePath()
+        /// <summary>
+        /// Dispatches a WM_APPCOMMAND media control message directly via SendMessageTimeout
+        /// without synthesizing virtual keyboard events (never HWND_BROADCAST).
+        /// </summary>
+        public static bool SendAppCommand(int appCommand)
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kora");
-            return Path.Combine(dir, "original-taskbar-state.txt");
-        }
-
-        internal static int LoadOrCaptureOriginalTaskbarState(string path, Func<int> readState)
-        {
+            if (appCommand <= 0) return false;
             try
             {
-                string raw = null;
-                try { raw = File.ReadAllText(path); }
-                catch (FileNotFoundException) { }
-                catch (DirectoryNotFoundException) { }
-                if (raw != null)
+                IntPtr target = IntPtr.Zero;
+                try
                 {
-                    int saved;
-                    if (int.TryParse(raw.Trim(), out saved) && saved >= 0 && saved <= 3) return saved;
-                    LogDebug("Taskbar", "Invalid snapshot; leaving it untouched.");
-                    return -1;
-                }
-
-                int current = readState();
-                if (current < 0 || current > 3) return -1;
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                using (FileStream stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                {
-                    stream.WriteByte((byte)('0' + current));
-                    stream.Flush(true);
-                }
-                return current;
-            }
-            catch (Exception ex)
-            {
-                LogDebug("Taskbar", "Could not read or save snapshot: " + ex.Message);
-                return -1;
-            }
-        }
-
-        public static void ClearSavedTaskbarStateFile()
-        {
-            try
-            {
-                string path = GetStateFilePath();
-                if (File.Exists(path)) File.Delete(path);
-            }
-            catch { }
-        }
-
-        public static int GetTaskbarState()
-        {
-            try
-            {
-                IntPtr primary = FindExplorerTaskbar();
-                if (primary != IntPtr.Zero)
-                {
-                    APPBARDATA abd = new APPBARDATA();
-                    abd.cbSize = Marshal.SizeOf(typeof(APPBARDATA));
-                    abd.hWnd = primary;
-                    return (int)SHAppBarMessage(ABM_GETSTATE, ref abd);
-                }
-            }
-            catch { }
-            return -1;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct GUITHREADINFO
-        {
-            public int cbSize, flags;
-            public IntPtr active, focus, capture, menuOwner, moveSize, caret;
-            public RECT caretRect;
-        }
-
-        public const byte VK_LWIN = 0x5B;
-        public const byte VK_B = 0x42;
-        public const uint KEYEVENTF_KEYUP = 0x0002;
-
-        public static bool IsCursorOrFocusOnTaskbarArea()
-        {
-            try
-            {
-                POINT pt;
-                if (GetCursorPos(out pt))
-                {
-                    int screenH = GetSystemMetrics(1); // SM_CYSCREEN
-                    // Keep taskbar open while cursor is near bottom taskbar or tray overflow area
-                    if (pt.X >= 0 && pt.X < GetSystemMetrics(0)
-                        && pt.Y >= screenH - 160 && pt.Y < screenH) return true;
-                }
-
-                IntPtr fg = GetForegroundWindow();
-                if (fg != IntPtr.Zero)
-                {
-                    StringBuilder cls = new StringBuilder(128);
-                    GetClassName(fg, cls, cls.Capacity);
-                    string c = cls.ToString();
-                    if (c == "Shell_TrayWnd"
-                        || c == "Shell_SecondaryTrayWnd"
-                        || c == "TopLevelWindowForOverflowXamlIsland"
-                        || c == "NotifyIconOverflowWindow")
+                    using (System.Diagnostics.Process self = System.Diagnostics.Process.GetCurrentProcess())
                     {
-                        return true;
+                        target = FindEffectiveForegroundWindow((IntPtr)self.Id);
                     }
                 }
-            }
-            catch { }
-            return false;
-        }
+                catch { }
 
-        private static System.Windows.Threading.DispatcherTimer _trayActivation;
-
-        public static void CancelTrayActivation()
-        {
-            if (_trayActivation == null) return;
-            _trayActivation.Stop();
-            _trayActivation = null;
-        }
-
-        public static void OpenSystemTrayOverflow()
-        {
-            if (_trayActivation != null) return;
-            IntPtr tray = FindExplorerTaskbar();
-            if (tray == IntPtr.Zero || !IsWindowVisible(tray) || !IsWindowEnabled(tray)) return;
-            keybd_event(VK_LWIN, 0, 0, UIntPtr.Zero);
-            keybd_event(VK_B, 0, 0, UIntPtr.Zero);
-            keybd_event(VK_B, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
-            keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
-
-            var elapsed = Stopwatch.StartNew();
-            _trayActivation = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
-            _trayActivation.Tick += delegate
-            {
-                CancelTrayActivation();
-                if (elapsed.ElapsedMilliseconds > 500) return;
-                if (FindExplorerTaskbar() != tray || !IsWindowVisible(tray) || !IsWindowEnabled(tray)) return;
-                GUITHREADINFO info = new GUITHREADINFO { cbSize = Marshal.SizeOf(typeof(GUITHREADINFO)) };
-                if (!GetGUIThreadInfo(0, ref info) || info.active != tray || info.focus == IntPtr.Zero) return;
-                if (info.focus != tray && !IsChild(tray, info.focus)) return;
-                uint trayPid, focusPid;
-                GetWindowThreadProcessId(tray, out trayPid);
-                GetWindowThreadProcessId(info.focus, out focusPid);
-                if (trayPid == 0 || trayPid != focusPid || GetForegroundWindow() != tray) return;
-
-                // Target the verified HWND so a focus change cannot redirect Enter into another app.
-                IntPtr enter = new IntPtr(0x0D);
-                if (PostMessage(info.focus, 0x0100, enter, new IntPtr(0x001C0001)))
-                    PostMessage(info.focus, 0x0101, enter, new IntPtr(unchecked((int)0xC01C0001)));
-            };
-            _trayActivation.Start();
-        }
-
-        public static IntPtr FindExplorerTaskbar()
-        {
-            uint shellPid;
-            if (GetWindowThreadProcessId(GetShellWindow(), out shellPid) == 0 || shellPid == 0)
-                return IntPtr.Zero;
-            IntPtr h = IntPtr.Zero;
-            while ((h = FindWindowEx(IntPtr.Zero, h, "Shell_TrayWnd", null)) != IntPtr.Zero)
-            {
-                uint pid;
-                GetWindowThreadProcessId(h, out pid);
-                if (pid == shellPid) return h;
-            }
-            return IntPtr.Zero;
-        }
-
-        public static void EnsureTaskbarHidden()
-        {
-            try
-            {
-                IntPtr primary = FindExplorerTaskbar();
-                if (primary != IntPtr.Zero && IsWindowVisible(primary))
+                if (target == IntPtr.Zero)
                 {
-                    ShowWindow(primary, SW_HIDE);
+                    target = GetForegroundWindow();
                 }
-                IntPtr secondary = IntPtr.Zero;
-                while ((secondary = FindWindowEx(IntPtr.Zero, secondary, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
+                if (target == IntPtr.Zero)
                 {
-                    if (IsWindowVisible(secondary)) ShowWindow(secondary, SW_HIDE);
+                    target = GetShellWindow();
                 }
-            }
-            catch { }
-        }
+                if (target == IntPtr.Zero) return false;
 
-        public static bool ForceRestoreTaskbarState(int state)
-        {
-            if (state < 0 || state > 3) return false;
-            try
-            {
-                IntPtr primary = FindExplorerTaskbar();
-                if (primary == IntPtr.Zero)
+                IntPtr lParam = new IntPtr((appCommand & 0x0FFF) << 16);
+                IntPtr result;
+                IntPtr sent = SendMessageTimeout(
+                    target,
+                    WM_APPCOMMAND,
+                    target,
+                    lParam,
+                    SMTO_ABORTIFHUNG,
+                    400u,
+                    out result);
+
+                if (sent == IntPtr.Zero)
                 {
-                    LogDebug("TaskbarRestore", "Primary Shell_TrayWnd not found.");
-                    return false;
+                    IntPtr shell = GetShellWindow();
+                    if (shell != IntPtr.Zero && shell != target)
+                    {
+                        sent = SendMessageTimeout(
+                            shell,
+                            WM_APPCOMMAND,
+                            shell,
+                            lParam,
+                            SMTO_ABORTIFHUNG,
+                            400u,
+                            out result);
+                    }
                 }
-
-                EnableWindow(primary, true);
-                APPBARDATA abd = new APPBARDATA();
-                abd.cbSize = Marshal.SizeOf(typeof(APPBARDATA));
-                abd.hWnd = primary;
-                abd.lParam = state;
-                SHAppBarMessage(ABM_SETSTATE, ref abd);
-                ShowWindow(primary, SW_SHOW);
-
-                bool secondaryReady = true;
-                IntPtr secondary = IntPtr.Zero;
-                while ((secondary = FindWindowEx(IntPtr.Zero, secondary, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
-                {
-                    EnableWindow(secondary, true);
-                    ShowWindow(secondary, SW_SHOW);
-                    secondaryReady &= IsWindowVisible(secondary) && IsWindowEnabled(secondary);
-                }
-
-                int actual = (int)SHAppBarMessage(ABM_GETSTATE, ref abd);
-                bool restored = secondaryReady && FindExplorerTaskbar() == primary
-                    && IsWindowVisible(primary) && IsWindowEnabled(primary)
-                    && (actual & ABS_AUTOHIDE) == (state & ABS_AUTOHIDE);
-                if (!restored)
-                {
-                    LogDebug("TaskbarRestore", "Verification failed. Expected state=" + state + ", actual=" + actual);
-                }
-                return restored;
+                return sent != IntPtr.Zero;
             }
             catch (Exception ex)
             {
-                LogDebug("TaskbarRestore", "Exception: " + ex.Message);
+                LogDebug("AppCommand", ex.Message);
                 return false;
             }
         }
-
-        public static bool ForceRestoreTaskbarStateWithRetry(int state, int maxAttempts, int delayMs)
-        {
-            if (state < 0 || state > 3) return false;
-            for (int attempt = 1; attempt <= maxAttempts; attempt++)
-            {
-                if (ForceRestoreTaskbarState(state)) return true;
-                if (attempt < maxAttempts && delayMs > 0)
-                {
-                    System.Threading.Thread.Sleep(delayMs);
-                }
-            }
-            LogDebug("TaskbarRestore", "Failed after " + maxAttempts + " attempts; preserving state backup file.");
-            return false;
-        }
-
-        public static bool TryHideTaskbar(int originalState)
-        {
-            if (originalState < 0 || originalState > 3) return false;
-            try
-            {
-                IntPtr primary = FindExplorerTaskbar();
-                if (primary == IntPtr.Zero) return false;
-                APPBARDATA abd = new APPBARDATA();
-                abd.cbSize = Marshal.SizeOf(typeof(APPBARDATA));
-                abd.hWnd = primary;
-                abd.lParam = originalState | ABS_AUTOHIDE;
-                SHAppBarMessage(ABM_SETSTATE, ref abd);
-                ShowWindow(primary, SW_HIDE);
-                EnableWindow(primary, false);
-
-                IntPtr secondary = IntPtr.Zero;
-                while ((secondary = FindWindowEx(IntPtr.Zero, secondary, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
-                {
-                    ShowWindow(secondary, SW_HIDE);
-                    EnableWindow(secondary, false);
-                }
-                return true;
-            }
-            catch (Exception ex)
-            {
-                LogDebug("Taskbar", ex.Message);
-                return false;
-            }
-        }
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
-
-        [DllImport("user32.dll")]
-        public static extern int GetWindowTextLength(IntPtr hWnd);
-
-        public const int SW_RESTORE = 9;
-        public const int SW_MINIMIZE = 6;
-        public const int SW_SHOW = 5;
 
         // System metrics: Power / Memory / CPU
         [StructLayout(LayoutKind.Sequential)]
@@ -655,16 +515,217 @@ namespace Kora
         [DllImport("kernel32.dll")]
         public static extern bool GetSystemTimes(out FILETIME lpIdleTime, out FILETIME lpKernelTime, out FILETIME lpUserTime);
 
-        // Apply Acrylic / Blur glass backdrop + optional rounded corners
+        internal static bool ShouldAdaptTopBar(RECT rect, bool isZoomed, int barHeightPx, int screenW, int screenH)
+        {
+            if (screenW <= 100 || screenH <= 100) return false;
+            if (rect.right <= 0 || rect.left >= screenW || rect.bottom <= 0 || rect.top >= screenH) return false;
+
+            int horizOverlap = Math.Min(rect.right, screenW) - Math.Max(rect.left, 0);
+            if (horizOverlap <= screenW / 2) return false;
+
+            // Adapt when the foreground window covers the top edge of the primary monitor below the MenuBar
+            bool spansTop = (rect.left <= 12 && rect.right >= screenW - 12
+                && rect.top <= barHeightPx + 12 && rect.bottom > barHeightPx + 80);
+            if (spansTop) return true;
+
+            if (isZoomed && rect.top <= barHeightPx + 16 && rect.bottom > barHeightPx + 80)
+                return true;
+
+            return false;
+        }
+
+        internal static bool IsShellOverlayClass(string cls)
+        {
+            if (string.IsNullOrEmpty(cls)) return false;
+            return cls == "Shell_TrayWnd"
+                || cls == "Shell_SecondaryTrayWnd"
+                || cls == "Windows.UI.Core.CoreWindow"
+                || cls == "PopupHost"
+                || cls == "Xaml_WindowedPopupClass"
+                || cls == "ForegroundStaging"
+                || cls == "EdgeUiInputTopWndClass"
+                || cls == "TopLevelWindowForOverflowXamlIsland"
+                || cls == "NotifyIconOverflowWindow"
+                || cls == "Shell_InputSwitchTopLevelWindow"
+                || cls == "ApplicationManager_DesktopShellWindow"
+                || cls == "DummyDWMListenerWindow";
+        }
+
+        internal static bool IsDesktopShellClass(string cls)
+        {
+            return cls == "Progman" || cls == "WorkerW";
+        }
+
+        /// <summary>
+        /// Returns the foreground window, or if Kora itself is foreground (e.g. Spotlight / Control Center open),
+        /// walks down the Z-order to find the topmost visible non-Kora application window underneath.
+        /// </summary>
+        internal static IntPtr FindEffectiveForegroundWindow(IntPtr selfPid)
+        {
+            IntPtr fg = GetForegroundWindow();
+            if (fg == IntPtr.Zero) return IntPtr.Zero;
+
+            uint selfPidVal = unchecked((uint)selfPid.ToInt64());
+            uint pid;
+            GetWindowThreadProcessId(fg, out pid);
+            if (pid != 0 && pid != selfPidVal) return fg;
+
+            // Walk down Z-order below Kora's own windows to keep underlying app state stable
+            IntPtr cur = GetWindow(fg, GW_HWNDNEXT);
+            StringBuilder cls = new StringBuilder(64);
+            int guard = 0;
+            while (cur != IntPtr.Zero && guard++ < 200)
+            {
+                if (IsWindowVisible(cur) && !IsIconic(cur))
+                {
+                    uint cpid;
+                    GetWindowThreadProcessId(cur, out cpid);
+                    if (cpid != 0 && cpid != selfPidVal)
+                    {
+                        int exStyle = GetWindowLong(cur, GWL_EXSTYLE);
+                        bool hasAppWindow = (exStyle & WS_EX_APPWINDOW) != 0;
+                        bool eligibleStyle = hasAppWindow
+                            || ((exStyle & WS_EX_TOOLWINDOW) == 0 && (exStyle & WS_EX_NOACTIVATE) == 0);
+                        if (eligibleStyle)
+                        {
+                            int cloaked = 0;
+                            if (DwmGetWindowAttribute(cur, DWMWA_CLOAKED, out cloaked, sizeof(int)) != 0 || cloaked == 0)
+                            {
+                                cls.Length = 0;
+                                GetClassName(cur, cls, cls.Capacity);
+                                if (!IsShellOverlayClass(cls.ToString()))
+                                {
+                                    RECT bounds;
+                                    bool hasBounds = DwmGetWindowAttribute(cur, DWMWA_EXTENDED_FRAME_BOUNDS, out bounds, Marshal.SizeOf(typeof(RECT))) == 0
+                                        || GetWindowRect(cur, out bounds);
+                                    if (!hasBounds || (bounds.right - bounds.left > 10 && bounds.bottom - bounds.top > 10))
+                                    {
+                                        return cur;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                cur = GetWindow(cur, GW_HWNDNEXT);
+            }
+            return IntPtr.Zero;
+        }
+
+        public static bool TrySampleMaximizedTopBarColor(int barHeightPx, IntPtr selfPid, out byte r, out byte g, out byte b)
+        {
+            r = 0; g = 0; b = 0;
+            try
+            {
+                IntPtr fg = FindEffectiveForegroundWindow(selfPid);
+                if (fg == IntPtr.Zero) return false;
+
+                StringBuilder cls = new StringBuilder(64);
+                GetClassName(fg, cls, cls.Capacity);
+                string c = cls.ToString();
+                if (IsDesktopShellClass(c) || IsShellOverlayClass(c))
+                    return false;
+
+                int screenW = GetSystemMetrics(0);
+                int screenH = GetSystemMetrics(1);
+
+                RECT rect;
+                if (DwmGetWindowAttribute(fg, DWMWA_EXTENDED_FRAME_BOUNDS, out rect, Marshal.SizeOf(typeof(RECT))) != 0
+                    && !GetWindowRect(fg, out rect)) return false;
+
+                if (!ShouldAdaptTopBar(rect, IsZoomed(fg), barHeightPx, screenW, screenH))
+                    return false;
+
+                int sampleY = Math.Min(screenH - 1, Math.Max(barHeightPx + 4, rect.top + 4));
+                int startX = (int)(screenW * 0.12);
+                int stripW = Math.Min(screenW - startX, Math.Max(32, (int)(screenW * 0.76)));
+                if (stripW <= 0) return false;
+
+                using (Bitmap strip = new Bitmap(stripW, 1, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                {
+                    using (Graphics gr = Graphics.FromImage(strip))
+                    {
+                        gr.CopyFromScreen(startX, sampleY, 0, 0, new System.Drawing.Size(stripW, 1), CopyPixelOperation.SourceCopy);
+                    }
+
+                    const int count = 15;
+                    byte[] rs = new byte[count];
+                    byte[] gs = new byte[count];
+                    byte[] bs = new byte[count];
+                    for (int i = 0; i < count; i++)
+                    {
+                        int x = (int)((stripW - 1) * (i / (double)(count - 1)));
+                        System.Drawing.Color px = strip.GetPixel(x, 0);
+                        rs[i] = px.R;
+                        gs[i] = px.G;
+                        bs[i] = px.B;
+                    }
+                    Array.Sort(rs);
+                    Array.Sort(gs);
+                    Array.Sort(bs);
+                    r = rs[count / 2];
+                    g = gs[count / 2];
+                    b = bs[count / 2];
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogDebug("AdaptiveColor", ex.Message);
+                return false;
+            }
+        }
+
+        internal static bool OverlapsDock(RECT window, RECT dock)
+        {
+            return window.right - window.left > 10 && window.bottom - window.top > 10
+                && window.left < dock.right && window.right > dock.left
+                && window.top < dock.bottom && window.bottom > dock.top;
+        }
+
+        public static bool IsForegroundOverlappingDock(RECT dock, IntPtr selfPid)
+        {
+            try
+            {
+                IntPtr fg = FindEffectiveForegroundWindow(selfPid);
+                if (fg == IntPtr.Zero) return false;
+
+                StringBuilder cls = new StringBuilder(64);
+                GetClassName(fg, cls, cls.Capacity);
+                string c = cls.ToString();
+                if (IsDesktopShellClass(c) || IsShellOverlayClass(c))
+                    return false;
+
+                RECT r;
+                if (DwmGetWindowAttribute(fg, DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) != 0
+                    && !GetWindowRect(fg, out r)) return false;
+                return OverlapsDock(r, dock);
+            }
+            catch (Exception ex)
+            {
+                LogDebug("DockOverlap", ex.Message);
+            }
+            return false;
+        }
+
         public static void ApplyGlassEffect(Window window, AccentState state, uint abgrTint, bool roundCorners, bool hideFromAltTab)
+        {
+            ApplyGlassEffect(window, state, abgrTint, roundCorners, hideFromAltTab, false);
+        }
+
+        // Apply Acrylic / Blur glass backdrop + optional rounded corners + WS_EX_TOOLWINDOW / WS_EX_NOACTIVATE
+        public static void ApplyGlassEffect(Window window, AccentState state, uint abgrTint, bool roundCorners, bool hideFromAltTab, bool noActivate)
         {
             IntPtr hwnd = new WindowInteropHelper(window).Handle;
             if (hwnd == IntPtr.Zero) return;
 
-            if (hideFromAltTab)
+            if (hideFromAltTab || noActivate)
             {
                 int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-                SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW);
+                int newStyle = exStyle;
+                if (hideFromAltTab) newStyle = (newStyle | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
+                if (noActivate) newStyle |= WS_EX_NOACTIVATE;
+                if (newStyle != exStyle) SetWindowLong(hwnd, GWL_EXSTYLE, newStyle);
             }
 
             try
@@ -688,7 +749,7 @@ namespace Kora
             {
                 AccentPolicy accent = new AccentPolicy();
                 accent.AccentState = state;
-                accent.AccentFlags = 2;
+                accent.AccentFlags = state == AccentState.ACCENT_DISABLED ? 0u : 2u;
                 accent.GradientColor = abgrTint;
 
                 int size = Marshal.SizeOf(accent);
@@ -698,7 +759,7 @@ namespace Kora
                     Marshal.StructureToPtr(accent, ptr, false);
                     WindowCompositionAttributeData data = new WindowCompositionAttributeData();
                     data.Attribute = WCA_ACCENT_POLICY;
-                    data.SizeOfData = size;
+                    data.SizeOfData = new IntPtr(size);
                     data.Data = ptr;
                     SetWindowCompositionAttribute(hwnd, ref data);
                 }
@@ -713,201 +774,6 @@ namespace Kora
         public static uint PackABGR(byte a, byte r, byte g, byte b)
         {
             return ((uint)a << 24) | ((uint)b << 16) | ((uint)g << 8) | r;
-        }
-
-        public static string GetActiveProcessFriendlyName(IntPtr excludePid)
-        {
-            try
-            {
-                IntPtr fg = GetForegroundWindow();
-                if (fg == IntPtr.Zero) return "Finder";
-
-                uint pid;
-                GetWindowThreadProcessId(fg, out pid);
-                if (pid == 0 || (IntPtr)pid == excludePid) return "Kora";
-
-                string name;
-                using (Process proc = Process.GetProcessById((int)pid))
-                {
-                    name = proc.ProcessName;
-                }
-                if (string.Equals(name, "explorer", StringComparison.OrdinalIgnoreCase)) return "Finder";
-                if (string.Equals(name, "msedge", StringComparison.OrdinalIgnoreCase)) return "Edge";
-                if (string.Equals(name, "chrome", StringComparison.OrdinalIgnoreCase)) return "Chrome";
-                if (string.Equals(name, "Code", StringComparison.OrdinalIgnoreCase)) return "VS Code";
-                if (string.Equals(name, "Weixin", StringComparison.OrdinalIgnoreCase)) return "WeChat";
-                if (string.Equals(name, "WindowsTerminal", StringComparison.OrdinalIgnoreCase)) return "Terminal";
-                if (string.Equals(name, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
-                {
-                    int len = GetWindowTextLength(fg);
-                    if (len > 0)
-                    {
-                        StringBuilder sb = new StringBuilder(len + 1);
-                        GetWindowText(fg, sb, sb.Capacity);
-                        string title = sb.ToString();
-                        if (!string.IsNullOrEmpty(title)) return title.Length > 24 ? title.Substring(0, 24) + "…" : title;
-                    }
-                }
-                return name;
-            }
-            catch
-            {
-                return "Finder";
-            }
-        }
-
-        public static HashSet<string> GetRunningProcessNames()
-        {
-            HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                Process[] procs = Process.GetProcesses();
-                for (int i = 0; i < procs.Length; i++)
-                {
-                    try
-                    {
-                        if (procs[i].MainWindowHandle != IntPtr.Zero)
-                        {
-                            set.Add(procs[i].ProcessName);
-                        }
-                    }
-                    catch { }
-                    finally
-                    {
-                        try { procs[i].Dispose(); } catch { }
-                    }
-                }
-            }
-            catch { }
-            return set;
-        }
-
-        public static bool FocusOrRestoreProcess(string processName)
-        {
-            try
-            {
-                Process[] procs = Process.GetProcessesByName(processName);
-                try
-                {
-                    for (int i = 0; i < procs.Length; i++)
-                    {
-                        IntPtr hWnd = procs[i].MainWindowHandle;
-                        if (hWnd != IntPtr.Zero)
-                        {
-                            if (IsIconic(hWnd))
-                            {
-                                ShowWindow(hWnd, SW_RESTORE);
-                            }
-                            else if (GetForegroundWindow() == hWnd)
-                            {
-                                ShowWindow(hWnd, SW_MINIMIZE);
-                                return true;
-                            }
-                            SetForegroundWindow(hWnd);
-                            return true;
-                        }
-                    }
-                }
-                finally
-                {
-                    for (int i = 0; i < procs.Length; i++)
-                    {
-                        try { procs[i].Dispose(); } catch { }
-                    }
-                }
-            }
-            catch { }
-            return false;
-        }
-
-        public static ImageSource ExtractIconSource(string path)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
-                Icon icon = Icon.ExtractAssociatedIcon(path);
-                if (icon == null) return null;
-                try
-                {
-                    BitmapSource src = Imaging.CreateBitmapSourceFromHIcon(
-                        icon.Handle,
-                        Int32Rect.Empty,
-                        BitmapSizeOptions.FromWidthAndHeight(64, 64));
-                    src.Freeze();
-                    return src;
-                }
-                finally
-                {
-                    icon.Dispose();
-                }
-            }
-            catch
-            {
-                return null;
-            }
-        }
-    }
-
-    internal class SystemMonitor
-    {
-        private ulong _prevIdle;
-        private ulong _prevKernel;
-        private ulong _prevUser;
-        private bool _hasPrev;
-
-        public double CpuPercent { get; private set; }
-        public uint MemoryPercent { get; private set; }
-        public double UsedMemoryGB { get; private set; }
-        public double TotalMemoryGB { get; private set; }
-        public int BatteryPercent { get; private set; }
-        public bool IsCharging { get; private set; }
-        public bool HasBattery { get; private set; }
-
-        public void Update()
-        {
-            // CPU
-            NativeMethods.FILETIME idleFt, kernelFt, userFt;
-            if (NativeMethods.GetSystemTimes(out idleFt, out kernelFt, out userFt))
-            {
-                ulong idle = idleFt.ToUInt64();
-                ulong kernel = kernelFt.ToUInt64();
-                ulong user = userFt.ToUInt64();
-                if (_hasPrev)
-                {
-                    ulong idleDiff = idle - _prevIdle;
-                    ulong sysDiff = (kernel - _prevKernel) + (user - _prevUser);
-                    if (sysDiff > 0)
-                    {
-                        double pct = (1.0 - (double)idleDiff / sysDiff) * 100.0;
-                        if (pct < 0) pct = 0;
-                        if (pct > 100) pct = 100;
-                        CpuPercent = pct;
-                    }
-                }
-                _prevIdle = idle;
-                _prevKernel = kernel;
-                _prevUser = user;
-                _hasPrev = true;
-            }
-
-            // Memory
-            NativeMethods.MEMORYSTATUSEX mem = new NativeMethods.MEMORYSTATUSEX();
-            mem.dwLength = (uint)Marshal.SizeOf(typeof(NativeMethods.MEMORYSTATUSEX));
-            if (NativeMethods.GlobalMemoryStatusEx(ref mem))
-            {
-                MemoryPercent = mem.dwMemoryLoad;
-                TotalMemoryGB = mem.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
-                UsedMemoryGB = (mem.ullTotalPhys - mem.ullAvailPhys) / (1024.0 * 1024.0 * 1024.0);
-            }
-
-            // Battery
-            NativeMethods.SYSTEM_POWER_STATUS pwr;
-            if (NativeMethods.GetSystemPowerStatus(out pwr))
-            {
-                HasBattery = (pwr.BatteryFlag & 128) == 0 && pwr.BatteryLifePercent <= 100;
-                BatteryPercent = pwr.BatteryLifePercent <= 100 ? pwr.BatteryLifePercent : 100;
-                IsCharging = pwr.ACLineStatus == 1;
-            }
         }
     }
 }

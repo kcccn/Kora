@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
-using System.Windows.Forms;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -17,72 +17,55 @@ namespace Kora
         public IntPtr HWnd { get; set; }
         public uint UId { get; set; }
         public Guid GuidItem { get; set; }
-        public bool Hidden { get; set; }
+        public uint ProcessId { get; set; }
         public uint CallbackMessage { get; set; }
         public uint Version { get; set; }
+        public bool Hidden { get; set; }
         public string Tip { get; set; }
         public ImageSource Icon { get; set; }
-        public uint ProcessId { get; set; }
+        internal bool FallbackQueued;
     }
 
     /// <summary>
-    /// Lightweight zero-dependency Shell_TrayWnd + WM_COPYDATA interceptor
-    /// modeled after ManagedShell / RetroBar's NotificationArea design.
-    /// Zero DLL injection into explorer.exe; forwards all messages to Explorer
-    /// and re-broadcasts TaskbarCreated on teardown.
+    /// Lightweight, TranslucentTB/Catime-style pure-C# WM_COPYDATA Shell_TrayWnd proxy.
+    /// Captures live Shell_NotifyIcon registrations from running apps and forwards every message
+    /// straight to the real Windows Explorer Shell_TrayWnd with a bounded timeout.
+    /// Zero DLL injection, zero unsafe code, zero hooks.
     /// </summary>
     internal class TrayInterceptor : IDisposable
     {
-        private const int WM_COPYDATA = 0x004A;
+        private const uint WM_COPYDATA = 0x004A;
         private const int NIM_ADD = 0;
         private const int NIM_MODIFY = 1;
         private const int NIM_DELETE = 2;
         private const int NIM_SETVERSION = 4;
 
-        private const uint NIF_MESSAGE = 0x01;
-        private const uint NIF_ICON = 0x02;
-        private const uint NIF_TIP = 0x04;
-        private const uint NIF_STATE = 0x08;
-        private const uint NIF_GUID = 0x20;
-        private const uint NIS_HIDDEN = 0x01;
-        private const uint SMTO_ABORTIFHUNG = 0x0002;
+        private const uint NIF_MESSAGE = 0x00000001;
+        private const uint NIF_ICON = 0x00000002;
+        private const uint NIF_TIP = 0x00000004;
+        private const uint NIF_STATE = 0x00000008;
+        private const uint NIF_GUID = 0x00000020;
+        private const int NIS_HIDDEN = 0x00000001;
 
+        private const uint NOTIFYICON_VERSION_4 = 4;
         private const int WM_LBUTTONDOWN = 0x0201;
         private const int WM_LBUTTONUP = 0x0202;
-        private const int WM_LBUTTONDBLCLK = 0x0203;
         private const int WM_RBUTTONDOWN = 0x0204;
         private const int WM_RBUTTONUP = 0x0205;
         private const int WM_CONTEXTMENU = 0x007B;
         private const int NIN_SELECT = 0x0400;
-        private const uint NOTIFYICON_VERSION_4 = 4;
 
-        private static readonly IntPtr HWND_BROADCAST = new IntPtr(0xFFFF);
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct COPYDATASTRUCT
-        {
-            public IntPtr dwData;
-            public int cbData;
-            public IntPtr lpData;
-        }
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        private static extern uint RegisterWindowMessage(string lpString);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern IntPtr SendMessageTimeout(
-            IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam,
-            uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+        private const uint SMTO_ABORTIFHUNG = 0x0002;
+        private const uint MSGFLT_ALLOW = 1;
+        private const int ERROR_ACCESS_DENIED = 5;
 
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
-        private const uint SWP_NOACTIVATE = 0x0010;
-        private const uint SWP_SHOWWINDOW = 0x0040;
+        private static readonly IntPtr HWND_BROADCAST = new IntPtr(0xFFFF);
         private const uint SWP_NOSIZE = 0x0001;
         private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_SHOWWINDOW = 0x0040;
 
         private delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
@@ -103,6 +86,17 @@ namespace Kora
             public IntPtr hIconSm;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct COPYDATASTRUCT
+        {
+            public IntPtr dwData;
+            public int cbData;
+            public IntPtr lpData;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr GetModuleHandleW(string lpModuleName);
+
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern ushort RegisterClassExW(ref WNDCLASSEX lpwcx);
 
@@ -111,71 +105,106 @@ namespace Kora
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr CreateWindowExW(
-            int dwExStyle, string lpClassName, string lpWindowName, int dwStyle,
+            uint dwExStyle, string lpClassName, string lpWindowName, int dwStyle,
             int x, int y, int nWidth, int nHeight,
             IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
 
         [DllImport("user32.dll")]
         private static extern bool DestroyWindow(IntPtr hWnd);
 
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        [DllImport("user32.dll")]
         private static extern IntPtr DefWindowProcW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-        private static extern IntPtr GetModuleHandleW(string lpModuleName);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
 
-        private IntPtr _proxyHwnd = IntPtr.Zero;
-        private WndProcDelegate _wndProcDelegate;
-        private bool _classRegistered;
-        private readonly string _debugLogPath;
-        private readonly bool _debugEnabled;
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr SendMessageTimeout(
+            IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam,
+            uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
 
-        private readonly Dictionary<string, TrayIconItem> _items = new Dictionary<string, TrayIconItem>();
-        private readonly uint _selfPid = (uint)Process.GetCurrentProcess().Id;
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool ChangeWindowMessageFilterEx(
+            IntPtr hWnd, uint message, uint action, IntPtr pChangeFilterStruct);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern uint RegisterWindowMessageW(string lpString);
+
         private readonly object _lock = new object();
-        private IntPtr _explorerTrayHwnd = IntPtr.Zero;
-        private uint _taskbarCreatedMsg;
+        private readonly object _logLock = new object();
+        private readonly Dictionary<string, TrayIconItem> _items = new Dictionary<string, TrayIconItem>(StringComparer.OrdinalIgnoreCase);
         private readonly Stopwatch _broadcastCooldown = new Stopwatch();
-        private bool _disposed;
+        private readonly uint _selfPid;
+        private volatile bool _debug;
+        private readonly string _logPath;
+        private readonly uint _taskbarCreatedMsg;
+
+        private WndProcDelegate _wndProcDelegate;
+        private IntPtr _proxyHwnd = IntPtr.Zero;
+        private IntPtr _explorerTrayHwnd = IntPtr.Zero;
+        private bool _classRegistered;
+        private int _disposed;
+        private int _explorerPriorityDepth;
 
         public event Action TrayChanged;
 
-        public TrayInterceptor(bool debugEnabled)
+        public bool IsRunning
         {
-            _debugEnabled = debugEnabled;
-            _taskbarCreatedMsg = RegisterWindowMessage("TaskbarCreated");
-            string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kora");
-            _debugLogPath = System.IO.Path.Combine(dir, "tray-debug.log");
-            if (_debugEnabled)
+            get { return Volatile.Read(ref _disposed) == 0 && _proxyHwnd != IntPtr.Zero; }
+        }
+
+        public int CapturedCount
+        {
+            get
             {
-                try
+                lock (_lock)
                 {
-                    if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
-                    System.IO.File.WriteAllText(_debugLogPath, "TrayInterceptor init " + DateTime.Now + "\r\n");
+                    return _items.Count;
                 }
-                catch { }
             }
-            FindExplorerTrayWindow();
+        }
+
+        public bool DebugEnabled
+        {
+            get { return _debug; }
+            set { _debug = value; }
+        }
+
+        public TrayInterceptor(bool debug)
+        {
+            _debug = debug;
+            _selfPid = (uint)Process.GetCurrentProcess().Id;
+            _taskbarCreatedMsg = RegisterWindowMessageW("TaskbarCreated");
+            _logPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Kora",
+                "tray-debug.log");
         }
 
         private void Log(string msg)
         {
-            if (!_debugEnabled) return;
-            try
-            {
-                System.IO.File.AppendAllText(_debugLogPath, DateTime.Now.ToString("HH:mm:ss.fff") + " " + msg + "\r\n");
-            }
-            catch { }
+            if (!_debug && !NativeMethods.DebugLoggingEnabled) return;
+            NativeMethods.AppendLogLineWithRotation(
+                _logPath,
+                DateTime.Now.ToString("HH:mm:ss.fff") + " " + msg + "\r\n",
+                _logLock,
+                NativeMethods.MaxLogFileBytes);
         }
 
         private void FindExplorerTrayWindow()
         {
-            _explorerTrayHwnd = NativeMethods.FindExplorerTaskbar();
+            IntPtr h = NativeMethods.FindExplorerTaskbar();
+            if (h != IntPtr.Zero && h != _proxyHwnd)
+            {
+                _explorerTrayHwnd = h;
+                return;
+            }
+            _explorerTrayHwnd = IntPtr.Zero;
         }
 
         public void Start()
         {
-            if (_proxyHwnd != IntPtr.Zero) return;
+            if (Volatile.Read(ref _disposed) != 0 || _proxyHwnd != IntPtr.Zero) return;
             try
             {
                 FindExplorerTrayWindow();
@@ -208,8 +237,22 @@ namespace Kora
                 if (_proxyHwnd == IntPtr.Zero)
                 {
                     Log("CreateWindowExW failed err=" + Marshal.GetLastWin32Error());
+                    if (_classRegistered)
+                    {
+                        UnregisterClassW("Shell_TrayWnd", hInst);
+                        _classRegistered = false;
+                    }
                     return;
                 }
+
+                // Allow medium-integrity apps to send WM_COPYDATA / TaskbarCreated even if Kora runs elevated
+                try
+                {
+                    ChangeWindowMessageFilterEx(_proxyHwnd, WM_COPYDATA, MSGFLT_ALLOW, IntPtr.Zero);
+                    if (_taskbarCreatedMsg != 0)
+                        ChangeWindowMessageFilterEx(_proxyHwnd, _taskbarCreatedMsg, MSGFLT_ALLOW, IntPtr.Zero);
+                }
+                catch { }
 
                 // Place our Shell_TrayWnd at the top of the Z-order so FindWindow("Shell_TrayWnd") hits us FIRST
                 NativeMethods.SetWindowPos(_proxyHwnd, HWND_TOPMOST, -10000, -10000, 1, 1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -229,6 +272,21 @@ namespace Kora
             {
                 Log("Start exception: " + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// Cross-thread-safe proxy demotion so crash/ProcessExit handlers on any thread can
+        /// let SHAppBarMessage talk directly to Explorer without deadlocking on our own WndProc.
+        /// </summary>
+        public void DemoteProxy()
+        {
+            IntPtr h = _proxyHwnd;
+            if (h == IntPtr.Zero) return;
+            try
+            {
+                NativeMethods.SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+            catch { }
         }
 
         public List<TrayIconItem> GetSnapshot()
@@ -256,11 +314,11 @@ namespace Kora
         {
             lock (_lock)
             {
-                if (_disposed || _items.Count != 0 || _taskbarCreatedMsg == 0) return;
+                if (Volatile.Read(ref _disposed) != 0 || _items.Count != 0 || _taskbarCreatedMsg == 0) return;
                 if (_broadcastCooldown.IsRunning && _broadcastCooldown.ElapsedMilliseconds < 15000) return;
                 _broadcastCooldown.Restart();
             }
-            if (_proxyHwnd != IntPtr.Zero)
+            if (_proxyHwnd != IntPtr.Zero && Volatile.Read(ref _explorerPriorityDepth) == 0)
             {
                 NativeMethods.SetWindowPos(_proxyHwnd, HWND_TOPMOST, -10000, -10000, 1, 1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             }
@@ -271,38 +329,97 @@ namespace Kora
         public void RunWithExplorerPriority(Action action)
         {
             if (action == null) return;
-            if (_proxyHwnd == IntPtr.Zero)
+            RunWithExplorerPriority<bool>(delegate
             {
                 action();
-                return;
+                return true;
+            });
+        }
+
+        public T RunWithExplorerPriority<T>(Func<T> func)
+        {
+            if (func == null) return default(T);
+            IntPtr h = _proxyHwnd;
+            if (Volatile.Read(ref _disposed) != 0 || h == IntPtr.Zero)
+            {
+                return func();
             }
-            NativeMethods.SetWindowPos(_proxyHwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            int depth = Interlocked.Increment(ref _explorerPriorityDepth);
+            if (depth == 1)
+            {
+                NativeMethods.SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
             try
             {
-                action();
+                return func();
             }
             finally
             {
-                if (_proxyHwnd != IntPtr.Zero)
+                int remaining = Interlocked.Decrement(ref _explorerPriorityDepth);
+                if (remaining == 0 && Volatile.Read(ref _disposed) == 0 && _proxyHwnd != IntPtr.Zero)
                 {
                     NativeMethods.SetWindowPos(_proxyHwnd, HWND_TOPMOST, -10000, -10000, 1, 1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
                 }
             }
         }
 
-        public void SendTrayClick(TrayIconItem item, bool isRightClick)
+        internal static IntPtr PackCoordsWParam(int x, int y)
         {
-            if (_disposed || item == null || item.Hidden || !NativeMethods.IsWindow(item.HWnd)) return;
+            uint packed = (uint)(((y & 0xFFFF) << 16) | (x & 0xFFFF));
+            return new IntPtr((long)packed);
+        }
+
+        internal static IntPtr PackV4EventLParam(uint uId, int msgEvent)
+        {
+            uint packed = (uint)((((int)uId & 0xFFFF) << 16) | (msgEvent & 0xFFFF));
+            return new IntPtr((long)packed);
+        }
+
+        public bool SendTrayClick(TrayIconItem item, bool isRightClick)
+        {
+            return SendTrayClick(item, isRightClick, null);
+        }
+
+        private bool TryValidateItemForClick(TrayIconItem item, out uint pid)
+        {
+            pid = 0;
+            if (Volatile.Read(ref _disposed) != 0 || item == null || item.Hidden || !NativeMethods.IsWindow(item.HWnd))
+                return false;
+            NativeMethods.GetWindowThreadProcessId(item.HWnd, out pid);
+            if (pid == 0 || pid != item.ProcessId) return false;
+            lock (_lock)
+            {
+                TrayIconItem current;
+                return _items.TryGetValue(item.Key, out current) && current == item;
+            }
+        }
+
+        /// <summary>
+        /// Grants foreground activation rights and focuses the target tray owner while Kora's popup
+        /// still holds foreground, so hiding the popup does not cause subsequent click messages to
+        /// lose foreground handoff.
+        /// </summary>
+        public void PrepareForegroundForClick(TrayIconItem item)
+        {
             try
             {
                 uint pid;
-                NativeMethods.GetWindowThreadProcessId(item.HWnd, out pid);
-                if (pid == 0 || pid != item.ProcessId) return;
-                lock (_lock)
-                {
-                    TrayIconItem current;
-                    if (!_items.TryGetValue(item.Key, out current) || current != item) return;
-                }
+                if (!TryValidateItemForClick(item, out pid)) return;
+                NativeMethods.AllowSetForegroundWindow((int)pid);
+                NativeMethods.SetForegroundWindow(item.HWnd);
+            }
+            catch (Exception ex)
+            {
+                Log("PrepareForegroundForClick err: " + ex.Message);
+            }
+        }
+
+        public bool SendTrayClick(TrayIconItem item, bool isRightClick, Action onUipiBlocked)
+        {
+            try
+            {
+                uint pid;
+                if (!TryValidateItemForClick(item, out pid)) return false;
                 NativeMethods.AllowSetForegroundWindow((int)pid);
                 NativeMethods.SetForegroundWindow(item.HWnd);
 
@@ -321,71 +438,122 @@ namespace Kora
                         catch { }
                     }
                     Log("Click fallback (cbMsg=0) key=" + item.Key);
-                    return;
+                    return true;
                 }
 
                 NativeMethods.POINT pt;
                 NativeMethods.GetCursorPos(out pt);
-                IntPtr wParamCoords = new IntPtr(((pt.Y & 0xFFFF) << 16) | (pt.X & 0xFFFF));
+                IntPtr wParamCoords = PackCoordsWParam(pt.X, pt.Y);
+                bool ok;
 
                 if (item.Version >= NOTIFYICON_VERSION_4)
                 {
                     // V4 format: wParam = (y << 16) | x, lParam = (uID << 16) | event
                     if (isRightClick)
                     {
-                        IntPtr lpR = new IntPtr((((int)item.UId & 0xFFFF) << 16) | WM_RBUTTONUP);
-                        IntPtr lpC = new IntPtr((((int)item.UId & 0xFFFF) << 16) | WM_CONTEXTMENU);
-                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParamCoords, lpR);
-                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParamCoords, lpC);
+                        IntPtr lpRd = PackV4EventLParam(item.UId, WM_RBUTTONDOWN);
+                        IntPtr lpRu = PackV4EventLParam(item.UId, WM_RBUTTONUP);
+                        IntPtr lpC = PackV4EventLParam(item.UId, WM_CONTEXTMENU);
+                        ok = NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParamCoords, lpRd);
+                        if (ok) NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParamCoords, lpRu);
+                        if (ok) NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParamCoords, lpC);
                     }
                     else
                     {
-                        IntPtr lpL = new IntPtr((((int)item.UId & 0xFFFF) << 16) | WM_LBUTTONUP);
-                        IntPtr lpS = new IntPtr((((int)item.UId & 0xFFFF) << 16) | NIN_SELECT);
-                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParamCoords, lpL);
-                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParamCoords, lpS);
+                        IntPtr lpD = PackV4EventLParam(item.UId, WM_LBUTTONDOWN);
+                        IntPtr lpU = PackV4EventLParam(item.UId, WM_LBUTTONUP);
+                        IntPtr lpSel = PackV4EventLParam(item.UId, NIN_SELECT);
+                        ok = NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParamCoords, lpD);
+                        if (ok) NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParamCoords, lpU);
+                        if (ok) NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParamCoords, lpSel);
                     }
                 }
                 else
                 {
-                    IntPtr wParam = new IntPtr((int)item.UId);
+                    // Legacy V0-V3 format: wParam = zero-extended uID, lParam = mouse event
+                    IntPtr wParam = new IntPtr((long)item.UId);
                     if (isRightClick)
                     {
-                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParam, new IntPtr(WM_RBUTTONDOWN));
-                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParam, new IntPtr(WM_RBUTTONUP));
-                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParam, new IntPtr(WM_CONTEXTMENU));
+                        ok = NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParam, new IntPtr(WM_RBUTTONDOWN));
+                        if (ok) NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParam, new IntPtr(WM_RBUTTONUP));
+                        if (ok) NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParam, new IntPtr(WM_CONTEXTMENU));
                     }
                     else
                     {
-                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParam, new IntPtr(WM_LBUTTONDOWN));
-                        NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParam, new IntPtr(WM_LBUTTONUP));
+                        ok = NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParam, new IntPtr(WM_LBUTTONDOWN));
+                        if (ok) NativeMethods.PostMessage(item.HWnd, item.CallbackMessage, wParam, new IntPtr(WM_LBUTTONUP));
                     }
                 }
 
+                if (!ok)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    Log("PostMessage failed err=" + err + " key=" + item.Key);
+                    if (err == ERROR_ACCESS_DENIED && onUipiBlocked != null)
+                    {
+                        onUipiBlocked();
+                    }
+                    return false;
+                }
+
                 Log("Sent click right=" + isRightClick + " key=" + item.Key + " ver=" + item.Version + " cbMsg=" + item.CallbackMessage + " uID=" + item.UId);
+                return true;
             }
             catch (Exception ex)
             {
                 Log("SendTrayClick err: " + ex.Message);
+                return false;
             }
         }
 
         private IntPtr ProxyWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
         {
-            if (msg == WM_COPYDATA && lParam != IntPtr.Zero)
+            if (_taskbarCreatedMsg != 0 && msg == _taskbarCreatedMsg)
             {
-                try
+                // Detect Explorer restart (new Shell_TrayWnd HWND) and re-claim top Z-order without looping
+                IntPtr currentExplorer = NativeMethods.FindExplorerTaskbar();
+                if (currentExplorer != IntPtr.Zero && currentExplorer != _proxyHwnd && currentExplorer != _explorerTrayHwnd)
                 {
-                    COPYDATASTRUCT cds = (COPYDATASTRUCT)Marshal.PtrToStructure(lParam, typeof(COPYDATASTRUCT));
-                    Log("WM_COPYDATA dwData=" + cds.dwData.ToInt64() + " cbData=" + cds.cbData);
-                    if (cds.dwData.ToInt64() == 1 && cds.lpData != IntPtr.Zero && cds.cbData >= 48)
+                    _explorerTrayHwnd = currentExplorer;
+                    if (Volatile.Read(ref _disposed) == 0 && Volatile.Read(ref _explorerPriorityDepth) == 0)
                     {
-                        HandleShellTrayData(cds.lpData, cds.cbData);
+                        NativeMethods.SetWindowPos(_proxyHwnd, HWND_TOPMOST, -10000, -10000, 1, 1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                    }
+                    bool shouldRebroadcast = false;
+                    lock (_lock)
+                    {
+                        if (Volatile.Read(ref _disposed) == 0 && (!_broadcastCooldown.IsRunning || _broadcastCooldown.ElapsedMilliseconds >= 3000))
+                        {
+                            _broadcastCooldown.Restart();
+                            shouldRebroadcast = true;
+                        }
+                    }
+                    if (shouldRebroadcast)
+                    {
+                        NativeMethods.PostMessage(HWND_BROADCAST, _taskbarCreatedMsg, IntPtr.Zero, IntPtr.Zero);
+                        Log("Explorer restarted; re-promoted proxy and re-broadcasted TaskbarCreated");
                     }
                 }
-                catch (Exception ex)
+                return IntPtr.Zero;
+            }
+
+            if (msg == WM_COPYDATA && lParam != IntPtr.Zero)
+            {
+                if (Volatile.Read(ref _disposed) == 0)
                 {
-                    Log("WM_COPYDATA err: " + ex.Message);
+                    try
+                    {
+                        COPYDATASTRUCT cds = (COPYDATASTRUCT)Marshal.PtrToStructure(lParam, typeof(COPYDATASTRUCT));
+                        Log("WM_COPYDATA dwData=" + cds.dwData.ToInt64() + " cbData=" + cds.cbData);
+                        if (cds.dwData.ToInt64() == 1 && cds.lpData != IntPtr.Zero && cds.cbData >= 48)
+                        {
+                            HandleShellTrayData(cds.lpData, cds.cbData);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("WM_COPYDATA err: " + ex.Message);
+                    }
                 }
 
                 // Forward to real Explorer tray with a bounded timeout so a hung Explorer never freezes Kora
@@ -402,7 +570,7 @@ namespace Kora
                         wParam,
                         lParam,
                         SMTO_ABORTIFHUNG,
-                        200,
+                        2500,
                         out result);
                     if (ok != IntPtr.Zero)
                     {
@@ -423,6 +591,22 @@ namespace Kora
             return DefWindowProcW(hWnd, msg, wParam, lParam);
         }
 
+        private TrayIconItem FindExistingItemLocked(string primaryKey, IntPtr hWnd, uint uID, bool hasGuid)
+        {
+            TrayIconItem item;
+            if (_items.TryGetValue(primaryKey, out item)) return item;
+            // When NIF_GUID is set, identity is strictly the GUID; never collide with a non-GUID
+            // or different-GUID icon that happens to share the same (hWnd, uID).
+            if (hasGuid || hWnd == IntPtr.Zero) return null;
+            // Fallback: some apps register with NIF_GUID on NIM_ADD, then omit NIF_GUID on NIM_SETVERSION / NIM_MODIFY / NIM_DELETE.
+            foreach (KeyValuePair<string, TrayIconItem> kv in _items)
+            {
+                if (kv.Value.HWnd == hWnd && kv.Value.UId == uID)
+                    return kv.Value;
+            }
+            return null;
+        }
+
         internal void HandleShellTrayData(IntPtr ptr, int totalSize)
         {
             if (ptr == IntPtr.Zero || totalSize < 32) return;
@@ -437,6 +621,8 @@ namespace Kora
             IntPtr nid = IntPtr.Add(ptr, 8);
             int nidSize = totalSize - 8;
             if (nidSize < 24) return;
+            int structSize = Marshal.ReadInt32(nid, 0x00);
+            if (structSize >= 24 && structSize < nidSize) nidSize = structSize;
 
             // 64-bit Explorer packs 32-bit HWND/HICON as unsigned 32-bit slots inside NOTIFYICONDATA32:
             //   +0x00: cbSize (uint32)
@@ -445,53 +631,66 @@ namespace Kora
             //   +0x0C: uFlags (uint32)
             //   +0x10: uCallbackMessage (uint32)
             //   +0x14: hIcon (uint32)
-            //   +0x18: szTip (WCHAR[128])
-            //   +0x118: dwState (uint32), +0x11C: dwStateMask (uint32)
-            //   +0x120: szInfo (WCHAR[256])
+            //   +0x18: szTip[128] (256 bytes, UTF-16)
+            //   +0x118: dwState (uint32)
+            //   +0x11C: dwStateMask (uint32)
+            //   +0x120: szInfo[256] (512 bytes, UTF-16)
             //   +0x320: uTimeout / uVersion (uint32)
-            //   +0x324: szInfoTitle (WCHAR[64])
+            //   +0x324: szInfoTitle[64] (128 bytes)
             //   +0x3A4: dwInfoFlags (uint32)
-            //   +0x3A8: guidItem (GUID, 16 bytes)
-            IntPtr hWnd = new IntPtr(unchecked((uint)Marshal.ReadInt32(nid, 4)));
-            uint uID = unchecked((uint)Marshal.ReadInt32(nid, 8));
-            uint uFlags = unchecked((uint)Marshal.ReadInt32(nid, 12));
-            uint cbMsg = unchecked((uint)Marshal.ReadInt32(nid, 16));
-            IntPtr hIcon = new IntPtr(unchecked((uint)Marshal.ReadInt32(nid, 20)));
+            //   +0x3A8: guidItem (16 bytes)
+            uint hWndVal = unchecked((uint)Marshal.ReadInt32(nid, 0x04));
+            uint uID = unchecked((uint)Marshal.ReadInt32(nid, 0x08));
+            uint uFlags = unchecked((uint)Marshal.ReadInt32(nid, 0x0C));
+            uint cbMsg = unchecked((uint)Marshal.ReadInt32(nid, 0x10));
+            uint hIconVal = unchecked((uint)Marshal.ReadInt32(nid, 0x14));
 
+            IntPtr hWnd = new IntPtr(hWndVal);
+            IntPtr hIcon = new IntPtr(hIconVal);
+
+            // Follow Windows Shell_NotifyIcon identity rules: prefer GUID when NIF_GUID is set
             Guid guidItem = Guid.Empty;
-            if ((uFlags & NIF_GUID) != 0 && nidSize >= 0x3B8)
+            bool hasGuid = (uFlags & NIF_GUID) != 0 && nidSize >= 0x3B8;
+            if (hasGuid)
             {
                 byte[] guidBytes = new byte[16];
                 Marshal.Copy(IntPtr.Add(nid, 0x3A8), guidBytes, 0, 16);
                 guidItem = new Guid(guidBytes);
+                hasGuid = (guidItem != Guid.Empty);
             }
+            if (hWnd == IntPtr.Zero && !hasGuid) return;
 
-            if (hWnd == IntPtr.Zero && guidItem == Guid.Empty) return;
-            string key = guidItem != Guid.Empty
-                ? "GUID_" + guidItem.ToString("N")
-                : hWnd.ToInt64().ToString("X") + "_" + uID.ToString();
+            string key = hasGuid
+                ? ("GUID_" + guidItem.ToString("N"))
+                : (hWndVal.ToString("X") + "_" + uID);
 
             bool changed = false;
+            TrayIconItem fallbackTarget = null;
             lock (_lock)
             {
                 if (dwMessage == NIM_DELETE)
                 {
-                    changed = _items.Remove(key);
+                    TrayIconItem existing = FindExistingItemLocked(key, hWnd, uID, hasGuid);
+                    if (existing != null)
+                    {
+                        _items.Remove(existing.Key);
+                        Log("Removed item key=" + existing.Key);
+                        changed = true;
+                    }
                 }
                 else if (dwMessage == NIM_SETVERSION)
                 {
-                    TrayIconItem existing;
-                    if (_items.TryGetValue(key, out existing) && nidSize >= 0x324)
+                    TrayIconItem item = FindExistingItemLocked(key, hWnd, uID, hasGuid);
+                    if (item != null && nidSize >= 0x324)
                     {
-                        uint ver = unchecked((uint)Marshal.ReadInt32(nid, 0x320));
-                        existing.Version = ver;
+                        item.Version = unchecked((uint)Marshal.ReadInt32(nid, 0x320));
+                        Log("SetVersion key=" + item.Key + " ver=" + item.Version);
                     }
                 }
                 else if (dwMessage == NIM_ADD || dwMessage == NIM_MODIFY)
                 {
-                    TrayIconItem item;
-                    _items.TryGetValue(key, out item);
-                    if (hWnd == IntPtr.Zero && item != null && dwMessage == NIM_MODIFY)
+                    TrayIconItem item = FindExistingItemLocked(key, hWnd, uID, hasGuid);
+                    if (hWnd == IntPtr.Zero && item != null)
                         hWnd = item.HWnd;
                     if (hWnd == IntPtr.Zero) return;
 
@@ -499,18 +698,20 @@ namespace Kora
                     NativeMethods.GetWindowThreadProcessId(hWnd, out pid);
                     if (pid == 0 || pid == _selfPid) return;
 
+                    string effectiveKey = item != null ? item.Key : key;
+
                     // A reused GUID can belong to a new process with a different callback and version.
                     if (item == null || dwMessage == NIM_ADD || item.HWnd != hWnd || item.ProcessId != pid)
                     {
                         item = new TrayIconItem
                         {
-                            Key = key,
+                            Key = effectiveKey,
                             HWnd = hWnd,
                             UId = uID,
-                            GuidItem = guidItem,
+                            GuidItem = hasGuid ? guidItem : (item != null ? item.GuidItem : Guid.Empty),
                             ProcessId = pid
                         };
-                        _items[key] = item;
+                        _items[effectiveKey] = item;
                     }
 
                     if ((uFlags & NIF_STATE) != 0 && nidSize >= 0x120)
@@ -543,41 +744,32 @@ namespace Kora
                             BitmapSource src = Imaging.CreateBitmapSourceFromHIcon(
                                 hIcon,
                                 Int32Rect.Empty,
-                                BitmapSizeOptions.FromWidthAndHeight(32, 32));
+                                BitmapSizeOptions.FromEmptyOptions());
                             src.Freeze();
                             item.Icon = src;
                         }
                         catch { }
                     }
 
-                    if (item.Icon == null && item.ProcessId != 0)
+                    // Never run slow Shell COM / disk icon extraction synchronously inside WM_COPYDATA;
+                    // offload to StaWorkQueue outside _lock so ProxyWndProc returns immediately.
+                    if ((item.Icon == null || string.IsNullOrEmpty(item.Tip)) && item.ProcessId != 0 && !item.FallbackQueued)
                     {
-                        try
-                        {
-                            using (Process p = Process.GetProcessById((int)item.ProcessId))
-                            {
-                                item.Icon = NativeMethods.ExtractIconSource(p.MainModule.FileName);
-                                if (string.IsNullOrEmpty(item.Tip)) item.Tip = p.ProcessName;
-                            }
-                        }
-                        catch { }
+                        item.FallbackQueued = true;
+                        fallbackTarget = item;
                     }
 
-                    if (string.IsNullOrEmpty(item.Tip) && item.ProcessId != 0)
-                    {
-                        try
-                        {
-                            using (Process p = Process.GetProcessById((int)item.ProcessId))
-                            {
-                                item.Tip = p.ProcessName;
-                            }
-                        }
-                        catch { }
-                    }
-
-                    Log("Captured item key=" + key + " tip='" + item.Tip + "' hasIcon=" + (item.Icon != null) + " cbMsg=" + item.CallbackMessage);
+                    string tipLog = NativeMethods.RedactTrayTooltips
+                        ? ("len=" + (item.Tip != null ? item.Tip.Length : 0))
+                        : ("'" + (item.Tip ?? "") + "'");
+                    Log("Captured item key=" + effectiveKey + " tip=" + tipLog + " hasIcon=" + (item.Icon != null) + " cbMsg=" + item.CallbackMessage);
                     changed = true;
                 }
+            }
+
+            if (fallbackTarget != null)
+            {
+                QueueAsyncFallbackMetadata(fallbackTarget);
             }
 
             if (changed && TrayChanged != null)
@@ -586,15 +778,75 @@ namespace Kora
             }
         }
 
-        public void Dispose()
+        private void QueueAsyncFallbackMetadata(TrayIconItem target)
         {
-            if (_disposed) return;
-            _disposed = true;
+            uint pid = target.ProcessId;
+            StaWorkQueue.Enqueue(delegate
+            {
+                if (Volatile.Read(ref _disposed) != 0) return;
+                ImageSource icon = null;
+                string tip = null;
+                try
+                {
+                    string exePath, aumid;
+                    NativeMethods.TryGetProcessImageAndAumid(pid, out exePath, out aumid);
+                    if (!string.IsNullOrEmpty(aumid))
+                    {
+                        icon = NativeMethods.ExtractShellItemIcon("shell:AppsFolder\\" + aumid, 48);
+                    }
+                    if (icon == null && !string.IsNullOrEmpty(exePath))
+                    {
+                        icon = NativeMethods.ExtractIconSource(exePath);
+                    }
+                    if (!string.IsNullOrEmpty(exePath))
+                    {
+                        tip = Path.GetFileNameWithoutExtension(exePath);
+                    }
+                    else
+                    {
+                        using (Process p = Process.GetProcessById((int)pid))
+                        {
+                            tip = p.ProcessName;
+                        }
+                    }
+                }
+                catch { }
+
+                bool updated = false;
+                lock (_lock)
+                {
+                    TrayIconItem cur;
+                    if (_items.TryGetValue(target.Key, out cur) && cur == target)
+                    {
+                        if (cur.Icon == null && icon != null) { cur.Icon = icon; updated = true; }
+                        if (string.IsNullOrEmpty(cur.Tip) && !string.IsNullOrEmpty(tip)) { cur.Tip = tip; updated = true; }
+                    }
+                }
+
+                if (updated && Volatile.Read(ref _disposed) == 0 && TrayChanged != null)
+                {
+                    try { TrayChanged(); } catch { }
+                }
+            });
+        }
+
+        public void Stop()
+        {
+            if (Volatile.Read(ref _disposed) != 0) return;
+            StopCore(true);
+        }
+
+        private void StopCore(bool notifyChanged)
+        {
+            IntPtr h = _proxyHwnd;
+            bool hadProxy = (h != IntPtr.Zero);
             try
             {
-                if (_proxyHwnd != IntPtr.Zero)
+                if (h != IntPtr.Zero)
                 {
-                    DestroyWindow(_proxyHwnd);
+                    // Demote before DestroyWindow so even a cross-thread Dispose never leaves the proxy on top
+                    DemoteProxy();
+                    DestroyWindow(h);
                     _proxyHwnd = IntPtr.Zero;
                 }
                 if (_classRegistered)
@@ -604,13 +856,30 @@ namespace Kora
                 }
             }
             catch { }
+
+            lock (_lock)
+            {
+                _items.Clear();
+            }
+
             try
             {
-                // Re-broadcast so Explorer owns every tray icon cleanly after exit
-                if (_taskbarCreatedMsg != 0)
+                // Re-broadcast so Explorer owns every tray icon cleanly after stopping proxy
+                if (hadProxy && _taskbarCreatedMsg != 0)
                     NativeMethods.PostMessage(HWND_BROADCAST, _taskbarCreatedMsg, IntPtr.Zero, IntPtr.Zero);
             }
             catch { }
+
+            if (notifyChanged && hadProxy && TrayChanged != null)
+            {
+                try { TrayChanged(); } catch { }
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            StopCore(false);
         }
     }
 }
