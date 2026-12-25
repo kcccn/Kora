@@ -53,7 +53,6 @@ namespace Kora
         private static readonly SolidColorBrush BrushAccentBlue = CreateFrozenBrush(0xFF, 0x0A, 0x84, 0xFF);
         private static readonly SolidColorBrush BrushAccentBlueHover = CreateFrozenBrush(0xFF, 0x26, 0x93, 0xFF);
         private static readonly SolidColorBrush BrushAccentBluePressed = CreateFrozenBrush(0xFF, 0x00, 0x6F, 0xE0);
-        private static readonly SolidColorBrush BrushLinkBlue = CreateFrozenBrush(0xFF, 0x40, 0x9C, 0xFF);
         private static readonly SolidColorBrush BrushAmber = CreateFrozenBrush(0xFF, 0xFF, 0x9F, 0x0A);
 
         private static readonly SolidColorBrush BrushTextPrimary = CreateFrozenBrush(0xFF, 0xF5, 0xF5, 0xF7);
@@ -223,7 +222,6 @@ namespace Kora
         private TextBlock _segNativeMethodText;
         private Border _segKoraMethod;
         private TextBlock _segKoraMethodText;
-        private TextBlock _taskbarSettingsLink;
 
         private PillSwitchVisual _switchSecondary;
         private PillSwitchVisual _switchTrayProxy;
@@ -1145,13 +1143,11 @@ namespace Kora
 
             StackPanel rows = new StackPanel();
 
-            // Row 1: Hide Method segmented pill + quiet Settings link when Native Auto-Hide is active
-            StackPanel methodRowStack = new StackPanel
+            // Row 1: Hide Method segmented pill (RAM-only SW_HIDE + SPI_SETWORKAREA; zero ABS_AUTOHIDE mutation)
+            Grid methodTop = new Grid
             {
                 Margin = new Thickness(14, 10, 10, 10)
             };
-
-            Grid methodTop = new Grid();
             methodTop.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             methodTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -1169,7 +1165,7 @@ namespace Kora
             StackPanel methodSegs = new StackPanel { Orientation = Orientation.Horizontal };
 
             _segNativeMethod = CreateSegmentPill(
-                Strings.T("配合系统自动隐藏", "Native Auto-Hide"),
+                Strings.T("轻量隐藏", "Lightweight"),
                 out _segNativeMethodText,
                 delegate
                 {
@@ -1178,8 +1174,11 @@ namespace Kora
                     UpdateModeVisuals();
                 },
                 delegate { return !_koraManagedMethod; });
+            _segNativeMethod.ToolTip = Strings.T(
+                "仅在内存中隐藏任务栏，不修改系统自动隐藏设置",
+                "Hides taskbar in memory without changing Windows Auto-Hide");
             _segKoraMethod = CreateSegmentPill(
-                Strings.T("由 Kora 接管", "Kora Managed"),
+                Strings.T("守护接管", "Guarded"),
                 out _segKoraMethodText,
                 delegate
                 {
@@ -1188,32 +1187,16 @@ namespace Kora
                     UpdateModeVisuals();
                 },
                 delegate { return _koraManagedMethod; });
+            _segKoraMethod.ToolTip = Strings.T(
+                "隐藏任务栏并记录状态快照，异常退出时自动恢复",
+                "Hides taskbar with a state snapshot for automatic crash recovery");
 
             methodSegs.Children.Add(_segNativeMethod);
             methodSegs.Children.Add(_segKoraMethod);
             methodTrack.Child = methodSegs;
             Grid.SetColumn(methodTrack, 1);
             methodTop.Children.Add(methodTrack);
-            methodRowStack.Children.Add(methodTop);
-
-            _taskbarSettingsLink = new TextBlock
-            {
-                Text = Strings.T("系统设置 ↗", "Settings ↗"),
-                FontSize = 11.5,
-                Foreground = BrushLinkBlue,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(0, 6, 4, 0),
-                Cursor = Cursors.Hand
-            };
-            _taskbarSettingsLink.MouseEnter += delegate { _taskbarSettingsLink.TextDecorations = TextDecorations.Underline; };
-            _taskbarSettingsLink.MouseLeave += delegate { _taskbarSettingsLink.TextDecorations = null; };
-            _taskbarSettingsLink.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e)
-            {
-                e.Handled = true;
-                OpenUriSafe("ms-settings:taskbar");
-            };
-            methodRowStack.Children.Add(_taskbarSettingsLink);
-            rows.Children.Add(methodRowStack);
+            rows.Children.Add(methodTop);
 
             rows.Children.Add(CreateInsetDivider());
 
@@ -1593,11 +1576,6 @@ namespace Kora
             ApplySegmentVisual(_segNativeMethod, _segNativeMethodText, !_koraManagedMethod);
             ApplySegmentVisual(_segKoraMethod, _segKoraMethodText, _koraManagedMethod);
 
-            if (_taskbarSettingsLink != null)
-            {
-                _taskbarSettingsLink.Visibility = !_koraManagedMethod ? Visibility.Visible : Visibility.Collapsed;
-            }
-
             ApplyPillSwitchState(_switchSecondary, _hideSecondaryMonitors);
             ApplyPillSwitchState(_switchTrayProxy, _trayProxyEnabled);
         }
@@ -1712,19 +1690,6 @@ namespace Kora
             catch (InvalidOperationException)
             {
                 Close();
-            }
-        }
-
-        private static void OpenUriSafe(string uri)
-        {
-            if (string.IsNullOrWhiteSpace(uri)) return;
-            try
-            {
-                Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
-            }
-            catch (Exception ex)
-            {
-                NativeMethods.LogDebug("OnboardingUri", ex.Message);
             }
         }
     }

@@ -315,7 +315,6 @@ namespace Kora
         private ToggleControl _tglHidePrimaryTaskbar;
         private StackPanel _pnlTaskbarMethodSection;
         private readonly List<SegmentItem> _taskbarMethodSegments = new List<SegmentItem>();
-        private TextBlock _lnkSystemTaskbarSettings;
         private ToggleControl _tglHideSecondary;
         private StackPanel _pnlTrayProxySection;
         private ToggleControl _tglTrayProxy;
@@ -2180,28 +2179,17 @@ namespace Kora
             Border methodSeg = CreateSegmentedControl(
                 _taskbarMethodSegments,
                 new string[] { AppConfig.MethodUserAutoHideEphemeral, AppConfig.MethodKoraManagedAutoHide },
-                new string[] { Strings.T("配合系统自动隐藏", "System Auto-Hide"), Strings.T("Kora 接管", "Kora Managed") },
+                new string[] { Strings.T("轻量隐藏", "Lightweight"), Strings.T("守护接管", "Guarded") },
                 delegate(string method)
                 {
                     ApplyConfigMutation(delegate(AppConfig cfg) { cfg.TaskbarHideMethod = method; });
                 });
 
-            _lnkSystemTaskbarSettings = new TextBlock
-            {
-                Text = Strings.T("系统设置 ↗", "System Settings ↗"),
-                FontSize = 11,
-                Foreground = BrushLinkBlue,
-                Cursor = Cursors.Hand,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 2, 0, 0)
-            };
-            _lnkSystemTaskbarSettings.MouseEnter += delegate { _lnkSystemTaskbarSettings.TextDecorations = TextDecorations.Underline; };
-            _lnkSystemTaskbarSettings.MouseLeave += delegate { _lnkSystemTaskbarSettings.TextDecorations = null; };
-            _lnkSystemTaskbarSettings.MouseLeftButtonUp += delegate { OpenWindowsTaskbarSettings(); };
-
-            _pnlTaskbarMethodSection.Children.Add(CreateSettingRowWithSubElement(
+            _pnlTaskbarMethodSection.Children.Add(CreateSettingRow(
                 Strings.T("隐藏方式", "Hide Method"),
-                _lnkSystemTaskbarSettings,
+                Strings.T(
+                    "不修改系统自动隐藏设置，退出或异常时自动恢复。",
+                    "Leaves Windows Auto-Hide untouched; auto-restores on exit or crash."),
                 methodSeg));
 
             _pnlTaskbarMethodSection.Children.Add(CreateInsetDivider());
@@ -2409,18 +2397,6 @@ namespace Kora
 
             UpdateSegmentedSelection(_taskbarMethodSegments, cfg.TaskbarHideMethod);
 
-            bool isManaged = string.Equals(
-                cfg.TaskbarHideMethod,
-                AppConfig.MethodKoraManagedAutoHide,
-                StringComparison.OrdinalIgnoreCase);
-            if (_lnkSystemTaskbarSettings != null)
-            {
-                _lnkSystemTaskbarSettings.Visibility = isManaged ? Visibility.Collapsed : Visibility.Visible;
-                _lnkSystemTaskbarSettings.ToolTip = status.IsWindowsAutoHideEnabled
-                    ? Strings.T("Windows 任务栏自动隐藏已开启", "Windows Taskbar Auto-Hide is enabled")
-                    : Strings.T("打开 Windows 任务栏设置以开启自动隐藏", "Open Windows Taskbar Settings to enable Auto-Hide");
-            }
-
             if (_tglHideSecondary != null) _tglHideSecondary.SetState(cfg.HideSecondaryTaskbars, cfg.HidePrimaryTaskbar);
             if (_tglTrayProxy != null) _tglTrayProxy.SetState(cfg.TrayProxyEnabled, true);
         }
@@ -2522,20 +2498,6 @@ namespace Kora
                 SetFeedback(Strings.T("部分本地文件未能移除，请打开数据目录检查", "Some local files remain; open data folder to inspect"), false);
                 ReloadLanguage();
             }
-        }
-
-        private void OpenWindowsTaskbarSettings()
-        {
-            if (_actions.OpenWindowsTaskbarSettings != null)
-            {
-                try
-                {
-                    _actions.OpenWindowsTaskbarSettings();
-                    return;
-                }
-                catch { }
-            }
-            OpenUriSafe("ms-settings:taskbar");
         }
 
         // =====================================================================

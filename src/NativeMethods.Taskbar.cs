@@ -20,6 +20,7 @@ namespace Kora
         private static long _lastWorkAreaReclaimMs;
         private static bool _hasSavedWorkArea;
         private static RECT _savedWorkArea;
+        private static RECT _savedWorkAreaBounds;
         private static readonly Stopwatch _taskbarClock = Stopwatch.StartNew();
 
         private const uint SPI_SETWORKAREA = 0x002F;
@@ -34,6 +35,36 @@ namespace Kora
             return gap >= 1 && gap <= 160;
         }
 
+        internal static bool RectsEqual(RECT a, RECT b)
+        {
+            return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+        }
+
+        internal static bool TryComputeRestoredBottomWorkArea(
+            RECT monitorBoundsPx,
+            RECT taskbarRectPx,
+            RECT currentWorkAreaPx,
+            out int restoredBottomPx)
+        {
+            restoredBottomPx = currentWorkAreaPx.bottom;
+            int monW = monitorBoundsPx.right - monitorBoundsPx.left;
+            int monH = monitorBoundsPx.bottom - monitorBoundsPx.top;
+            if (monW <= 0 || monH <= 0) return false;
+
+            int tbW = taskbarRectPx.right - taskbarRectPx.left;
+            int tbH = monitorBoundsPx.bottom - taskbarRectPx.top;
+            bool dockedBottom = taskbarRectPx.bottom == monitorBoundsPx.bottom
+                && taskbarRectPx.top > monitorBoundsPx.top
+                && tbW > monW / 2
+                && tbH >= 1
+                && tbH <= 160;
+            if (!dockedBottom) return false;
+            if (currentWorkAreaPx.bottom <= taskbarRectPx.top) return false;
+
+            restoredBottomPx = taskbarRectPx.top;
+            return true;
+        }
+
         private static void TryReclaimAutoHideBottomGap()
         {
             try
@@ -41,6 +72,14 @@ namespace Kora
                 DisplayMonitorInfo primary = GetPrimaryMonitor();
                 if (primary.BoundsPx.right <= primary.BoundsPx.left || primary.BoundsPx.bottom <= primary.BoundsPx.top)
                     return;
+
+                lock (_taskbarLock)
+                {
+                    if (_hasSavedWorkArea && !RectsEqual(_savedWorkAreaBounds, primary.BoundsPx))
+                    {
+                        _hasSavedWorkArea = false;
+                    }
+                }
 
                 RECT cur = new RECT();
                 if (!SystemParametersInfo(SPI_GETWORKAREA, 0, ref cur, 0))
@@ -56,9 +95,10 @@ namespace Kora
                 {
                     lock (_taskbarLock)
                     {
-                        if (!_hasSavedWorkArea)
+                        if (!_hasSavedWorkArea || !RectsEqual(_savedWorkAreaBounds, primary.BoundsPx))
                         {
                             _savedWorkArea = original;
+                            _savedWorkAreaBounds = primary.BoundsPx;
                             _hasSavedWorkArea = true;
                         }
                     }
@@ -71,29 +111,53 @@ namespace Kora
             }
         }
 
-        private static void TryRestoreSavedWorkArea()
+        private static void TryRestoreSavedWorkArea(IntPtr primaryHwnd)
         {
             RECT saved;
+            RECT savedBounds;
             bool needRestore;
             lock (_taskbarLock)
             {
                 needRestore = _hasSavedWorkArea;
                 saved = _savedWorkArea;
+                savedBounds = _savedWorkAreaBounds;
                 _hasSavedWorkArea = false;
                 _lastWorkAreaReclaimMs = 0;
             }
-            if (!needRestore) return;
             try
             {
+                DisplayMonitorInfo primary = GetPrimaryMonitor();
                 RECT cur = new RECT();
-                if (SystemParametersInfo(SPI_GETWORKAREA, 0, ref cur, 0))
+                bool hasCur = SystemParametersInfo(SPI_GETWORKAREA, 0, ref cur, 0);
+
+                if (needRestore && RectsEqual(savedBounds, primary.BoundsPx))
                 {
-                    cur.bottom = saved.bottom;
-                    SystemParametersInfo(SPI_SETWORKAREA, 0, ref cur, 0);
+                    if (hasCur)
+                    {
+                        cur.bottom = saved.bottom;
+                        SystemParametersInfo(SPI_SETWORKAREA, 0, ref cur, 0);
+                    }
+                    else
+                    {
+                        SystemParametersInfo(SPI_SETWORKAREA, 0, ref saved, 0);
+                    }
+                    return;
                 }
-                else
+
+                // Fresh process (--watchdog / --restore-taskbar / crash recovery) or monitor bounds changed:
+                // if Windows native Auto-Hide is OFF and the visible taskbar is docked along the bottom edge,
+                // shrink WorkArea.bottom back to tbRect.top in RAM only (preserving left/top/right).
+                if (hasCur && primaryHwnd != IntPtr.Zero && (GetTaskbarState() & ABS_AUTOHIDE) == 0)
                 {
-                    SystemParametersInfo(SPI_SETWORKAREA, 0, ref saved, 0);
+                    RECT tbRect = new RECT();
+                    int restoredBottom;
+                    if (GetWindowRect(primaryHwnd, out tbRect)
+                        && TryComputeRestoredBottomWorkArea(primary.BoundsPx, tbRect, cur, out restoredBottom))
+                    {
+                        cur.bottom = restoredBottom;
+                        SystemParametersInfo(SPI_SETWORKAREA, 0, ref cur, 0);
+                        LogDebug("Taskbar", "Restored WorkArea.bottom=" + restoredBottom + " from live bottom taskbar.");
+                    }
                 }
             }
             catch (Exception ex)
@@ -430,7 +494,7 @@ namespace Kora
                     && IsWindowVisible(primary) && IsWindowEnabled(primary);
                 if (restored)
                 {
-                    TryRestoreSavedWorkArea();
+                    TryRestoreSavedWorkArea(primary);
                     lock (_taskbarLock)
                     {
                         _hiddenSecondaryTrays.Clear();
@@ -509,7 +573,7 @@ namespace Kora
                         return;
                     }
                     if (IsWindowVisible(primary)) ShowWindow(primary, SW_HIDE);
-                    if (allowModifyAutoHide && IsWindowEnabled(primary)) EnableWindow(primary, false);
+                    // Keep Shell_TrayWnd enabled so Windows 11 Start menu / Win key dispatch keeps working.
 
                     if (!IsWindowVisible(primary))
                     {
@@ -537,14 +601,14 @@ namespace Kora
                     {
                         IntPtr sec = secondaries[i];
                         bool visible = IsWindowVisible(sec);
-                        bool tracked;
-                        lock (_taskbarLock)
+                        if (visible)
                         {
-                            if (visible) _hiddenSecondaryTrays.Add(sec);
-                            tracked = _hiddenSecondaryTrays.Contains(sec);
+                            lock (_taskbarLock)
+                            {
+                                _hiddenSecondaryTrays.Add(sec);
+                            }
+                            ShowWindow(sec, SW_HIDE);
                         }
-                        if (visible) ShowWindow(sec, SW_HIDE);
-                        if (allowModifyAutoHide && tracked && IsWindowEnabled(sec)) EnableWindow(sec, false);
                     }
                 }
             }
@@ -610,7 +674,7 @@ namespace Kora
                     && (actual & ABS_AUTOHIDE) == (state & ABS_AUTOHIDE);
                 if (restored)
                 {
-                    TryRestoreSavedWorkArea();
+                    TryRestoreSavedWorkArea(primary);
                     lock (_taskbarLock)
                     {
                         _hiddenSecondaryTrays.Clear();
@@ -658,8 +722,9 @@ namespace Kora
         /// Hides the Windows taskbar in one of two explicit modes:
         /// - allowModifyAutoHide == false ("userAutoHideEphemeral"): RAM-only SW_HIDE with ZERO
         ///   SHAppBarMessage(ABM_SETSTATE) / StuckRects3 registry mutation.
-        /// - allowModifyAutoHide == true ("koraManagedAutoHide"): Explicit opt-in ABM_SETSTATE +
-        ///   SW_HIDE + EnableWindow(false), paired with watchdog & SessionJournal recovery.
+        /// - allowModifyAutoHide == true ("koraManagedAutoHide"): SW_HIDE + RAM-only work-area reclaim,
+        ///   keeping Shell_TrayWnd enabled for Win key / Start menu dispatch, paired with watchdog &
+        ///   SessionJournal recovery.
         /// Secondary monitor taskbars (Shell_SecondaryTrayWnd) are NEVER touched unless hideSecondaries == true.
         /// </summary>
         public static bool TryHideTaskbar(int originalState, bool allowModifyAutoHide, bool hideSecondaries)
@@ -673,15 +738,11 @@ namespace Kora
                 uint shellPid = GetExplorerShellPid();
                 if (shellPid == 0) GetWindowThreadProcessId(primary, out shellPid);
 
-                // Never set ABS_AUTOHIDE via ABM_SETSTATE: on Windows 11, ABS_AUTOHIDE == 1 forces
-                // Chromium/Electron maximized windows to stop 2px short of the bottom edge (gray seam)
-                // even when WorkArea.bottom == BoundsPx.bottom. Keep taskbar hidden via SW_HIDE
-                // (+ EnableWindow(false) in managed mode) and reclaim bottom WorkArea in RAM only.
+                // Never set ABS_AUTOHIDE via ABM_SETSTATE (causes a 2px gray seam under maximized
+                // Chromium/Electron windows on Windows 11) and never call EnableWindow(false)
+                // (Shell_TrayWnd owns Win key / Start menu dispatch). Keep taskbar hidden via
+                // SW_HIDE and reclaim bottom WorkArea in RAM only.
                 ShowWindow(primary, SW_HIDE);
-                if (allowModifyAutoHide)
-                {
-                    EnableWindow(primary, false);
-                }
 
                 HashSet<IntPtr> prevHidden;
                 lock (_taskbarLock)
@@ -697,12 +758,11 @@ namespace Kora
                     {
                         IntPtr secondary = secondaries[i];
                         // Track currently visible secondaries, disabled ones from a prior crash,
-                        // and secondaries already hidden by Kora in ephemeral mode (where EnableWindow stayed true).
+                        // and secondaries already hidden by Kora (where EnableWindow stays true).
                         if (IsWindowVisible(secondary) || !IsWindowEnabled(secondary) || prevHidden.Contains(secondary))
                         {
                             newlyHidden.Add(secondary);
                             if (IsWindowVisible(secondary)) ShowWindow(secondary, SW_HIDE);
-                            if (allowModifyAutoHide && IsWindowEnabled(secondary)) EnableWindow(secondary, false);
                         }
                     }
 

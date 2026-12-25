@@ -2988,10 +2988,7 @@ namespace Kora
                         {
                             RecalculateDockGeometry(CanRepositionWindow());
                         }
-                        else
-                        {
-                            RefreshActiveMonitorWorkArea();
-                        }
+                        RefreshActiveMonitorWorkArea();
                     });
                 }
                 catch { }

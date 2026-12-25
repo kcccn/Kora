@@ -909,7 +909,7 @@ namespace Kora
                 if (byName.TryGetValue(name, out direct))
                 {
                     // Keep PowerShell 7 MSIX distinct from Windows PowerShell 5.1 builtin
-                    if (string.Equals(direct.Name, "PowerShell", StringComparison.OrdinalIgnoreCase)
+                    if (string.Equals(direct.Name, "Windows PowerShell", StringComparison.OrdinalIgnoreCase)
                         && !string.IsNullOrEmpty(aumid)
                         && aumid.IndexOf("PowerShell", StringComparison.OrdinalIgnoreCase) >= 0)
                     {

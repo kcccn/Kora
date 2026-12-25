@@ -49,8 +49,65 @@ public class TaskbarRestore {
     public static extern bool IsWindowEnabled(IntPtr hWnd);
     [DllImport("user32.dll")]
     public static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint dwFlags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SystemParametersInfo(uint uiAction, uint uiParam, ref RECT pvParam, uint fWinIni);
     [DllImport("shell32.dll")]
     public static extern UIntPtr SHAppBarMessage(uint dwMessage, ref APPBARDATA pData);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MONITORINFO {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    private const uint SPI_GETWORKAREA = 0x0030;
+    private const uint SPI_SETWORKAREA = 0x002F;
+    private const uint MONITOR_DEFAULTTOPRIMARY = 1;
+    private const int ABS_AUTOHIDE = 1;
+
+    private static void RestoreBottomWorkAreaIfNeeded(IntPtr tb) {
+        if (tb == IntPtr.Zero) return;
+        APPBARDATA abd = new APPBARDATA();
+        abd.cbSize = Marshal.SizeOf(typeof(APPBARDATA));
+        abd.hWnd = tb;
+        int curState = (int)SHAppBarMessage(0x04, ref abd).ToUInt64(); // ABM_GETSTATE
+        if ((curState & ABS_AUTOHIDE) != 0) return;
+
+        IntPtr hMon = MonitorFromWindow(tb, MONITOR_DEFAULTTOPRIMARY);
+        if (hMon == IntPtr.Zero) return;
+        MONITORINFO mi = new MONITORINFO();
+        mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+        if (!GetMonitorInfo(hMon, ref mi)) return;
+
+        RECT tbRect;
+        if (!GetWindowRect(tb, out tbRect)) return;
+
+        RECT monBounds = mi.rcMonitor;
+        int monW = monBounds.right - monBounds.left;
+        int tbW = tbRect.right - tbRect.left;
+        int tbH = monBounds.bottom - tbRect.top;
+        bool isBottomDocked =
+            tbRect.bottom == monBounds.bottom &&
+            tbRect.top > monBounds.top &&
+            tbH >= 1 && tbH <= 160 &&
+            monW > 0 && tbW > (monW / 2);
+        if (!isBottomDocked) return;
+
+        RECT workArea = new RECT();
+        if (!SystemParametersInfo(SPI_GETWORKAREA, 0, ref workArea, 0)) return;
+        if (workArea.bottom > tbRect.top) {
+            workArea.bottom = tbRect.top; // preserve left/top/right (e.g. top AppBar)
+            SystemParametersInfo(SPI_SETWORKAREA, 0, ref workArea, 0);
+        }
+    }
 
     public static uint GetExplorerPid() {
         uint shellPid;
@@ -120,6 +177,7 @@ public class TaskbarRestore {
         }
         EnableWindow(tb, true);
         ShowWindow(tb, 5); // SW_SHOW (Zero ABM_SETSTATE / StuckRects3 writes)
+        RestoreBottomWorkAreaIfNeeded(tb);
 
         bool secondaryReady = true;
         IntPtr sec = IntPtr.Zero;
@@ -163,6 +221,7 @@ public class TaskbarRestore {
         abd.lParam = new IntPtr(state);
         SHAppBarMessage(0x0A, ref abd); // ABM_SETSTATE
         ShowWindow(tb, 5); // SW_SHOW
+        RestoreBottomWorkAreaIfNeeded(tb);
 
         bool secondaryReady = true;
         IntPtr sec = IntPtr.Zero;

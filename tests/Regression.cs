@@ -236,13 +236,13 @@ namespace Kora
                 Check(!Shell.Hidden && !Shell.SecondaryHidden && Shell.CountHiddenSecondaryTaskbars() == 0,
                     "Both primary and secondary visible after ephemeral restore");
 
-                // 3. Explicit opt-in Kora-managed hide (primary only, secondary untouched; ZERO ABS_AUTOHIDE/ABM_SETSTATE mutation)
+                // 3. Explicit opt-in Kora-managed hide (primary only, secondary untouched; ZERO ABS_AUTOHIDE/ABM_SETSTATE and ZERO EnableWindow(false) so Win key keeps working)
                 Shell.State = 0u;
                 Shell.AppBarCalls.Clear();
                 Check(Shell.TryHideTaskbar(0, true, false), "Managed hide primary-only succeeds");
                 Check(!Shell.AppBarCalls.Contains(Shell.ABM_SETSTATE) && Shell.State == 0u,
                     "Managed hide makes ZERO ABM_SETSTATE calls (no 2px Win11 ABS_AUTOHIDE seam)");
-                Check(Shell.Hidden && Shell.Disabled, "Managed hide hides and disables primary");
+                Check(Shell.Hidden && !Shell.Disabled, "Managed hide hides primary while keeping it enabled for Win key/Start");
                 Check(!Shell.SecondaryHidden && !Shell.SecondaryDisabled, "Managed hide leaves secondary untouched when hideSecondaries=false");
 
                 Check(Shell.ForceRestoreTaskbarState(0), "ForceRestoreTaskbarState(0) verifies restore");
@@ -251,6 +251,66 @@ namespace Kora
                 // 4. Reject invalid originalState in managed mode
                 Check(!Shell.TryHideTaskbar(-1, true, false), "Managed mode rejects negative originalState");
                 Check(!Shell.TryHideTaskbar(4, true, false), "Managed mode rejects out-of-range originalState");
+
+                // 5. TryComputeRestoredBottomWorkArea & RectsEqual (crash/watchdog/resolution-change bottom WorkArea recovery)
+                Shell.RECT mon1080 = new Shell.RECT { left = 0, top = 0, right = 1920, bottom = 1080 };
+                Shell.RECT mon1080Copy = new Shell.RECT { left = 0, top = 0, right = 1920, bottom = 1080 };
+                Shell.RECT mon1440 = new Shell.RECT { left = 0, top = 0, right = 2560, bottom = 1440 };
+                Check(Shell.RectsEqual(mon1080, mon1080Copy), "RectsEqual matches identical bounds");
+                Check(!Shell.RectsEqual(mon1080, mon1440), "RectsEqual detects resolution change");
+
+                Shell.RECT bottomTb = new Shell.RECT { left = 0, top = 1032, right = 1920, bottom = 1080 };
+                Shell.RECT reclaimedWa = new Shell.RECT { left = 0, top = 30, right = 1920, bottom = 1080 };
+                int restoredBottom;
+                Check(Shell.TryComputeRestoredBottomWorkArea(mon1080, bottomTb, reclaimedWa, out restoredBottom)
+                    && restoredBottom == 1032,
+                    "TryComputeRestoredBottomWorkArea shrinks reclaimed WorkArea to bottom taskbar top");
+
+                Shell.RECT alreadyShrunkWa = new Shell.RECT { left = 0, top = 30, right = 1920, bottom = 1032 };
+                Check(!Shell.TryComputeRestoredBottomWorkArea(mon1080, bottomTb, alreadyShrunkWa, out restoredBottom),
+                    "TryComputeRestoredBottomWorkArea returns false when WorkArea already matches taskbar top");
+
+                Shell.RECT topTb = new Shell.RECT { left = 0, top = 0, right = 1920, bottom = 48 };
+                Check(!Shell.TryComputeRestoredBottomWorkArea(mon1080, topTb, reclaimedWa, out restoredBottom),
+                    "TryComputeRestoredBottomWorkArea ignores top-docked taskbar");
+
+                Shell.RECT leftTb = new Shell.RECT { left = 0, top = 0, right = 60, bottom = 1080 };
+                Check(!Shell.TryComputeRestoredBottomWorkArea(mon1080, leftTb, reclaimedWa, out restoredBottom),
+                    "TryComputeRestoredBottomWorkArea ignores left-docked taskbar");
+
+                Shell.RECT rightTb = new Shell.RECT { left = 1860, top = 0, right = 1920, bottom = 1080 };
+                Check(!Shell.TryComputeRestoredBottomWorkArea(mon1080, rightTb, reclaimedWa, out restoredBottom),
+                    "TryComputeRestoredBottomWorkArea ignores right-docked taskbar");
+
+                Shell.RECT oversizedTb = new Shell.RECT { left = 0, top = 800, right = 1920, bottom = 1080 };
+                Check(!Shell.TryComputeRestoredBottomWorkArea(mon1080, oversizedTb, reclaimedWa, out restoredBottom),
+                    "TryComputeRestoredBottomWorkArea rejects oversized taskbar (>160px)");
+
+                Shell.RECT zeroTb = new Shell.RECT { left = 0, top = 1080, right = 1920, bottom = 1080 };
+                Check(!Shell.TryComputeRestoredBottomWorkArea(mon1080, zeroTb, reclaimedWa, out restoredBottom),
+                    "TryComputeRestoredBottomWorkArea rejects zero-height taskbar");
+
+                // 6. Static invariants: no stale Auto-Hide UI instructions, zero EnableWindow(false), zero banned APIs
+                string repoRoot = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string srcDir = Path.Combine(repoRoot, "src");
+                if (Directory.Exists(srcDir))
+                {
+                    string onboardingSrc = File.ReadAllText(Path.Combine(srcDir, "OnboardingWindow.cs"));
+                    string settingsSrc = File.ReadAllText(Path.Combine(srcDir, "SettingsWindow.cs"));
+                    Check(onboardingSrc.IndexOf("enable Auto-Hide", StringComparison.OrdinalIgnoreCase) < 0
+                        && onboardingSrc.IndexOf("开启自动隐藏", StringComparison.Ordinal) < 0
+                        && onboardingSrc.IndexOf("开启系统自动隐藏", StringComparison.Ordinal) < 0,
+                        "OnboardingWindow has no stale enable Auto-Hide instruction");
+                    Check(settingsSrc.IndexOf("enable Auto-Hide", StringComparison.OrdinalIgnoreCase) < 0
+                        && settingsSrc.IndexOf("开启自动隐藏", StringComparison.Ordinal) < 0
+                        && settingsSrc.IndexOf("开启系统自动隐藏", StringComparison.Ordinal) < 0,
+                        "SettingsWindow has no stale enable Auto-Hide instruction");
+
+                    string taskbarSrc = File.ReadAllText(Path.Combine(srcDir, "NativeMethods.Taskbar.cs"));
+                    Check(taskbarSrc.IndexOf("EnableWindow(", StringComparison.Ordinal) >= 0
+                        && !System.Text.RegularExpressions.Regex.IsMatch(taskbarSrc, @"EnableWindow\s*\([^;\r\n]*,\s*false\s*\)"),
+                        "NativeMethods.Taskbar.cs has zero EnableWindow(..., false) calls");
+                }
             }
             finally
             {

@@ -208,8 +208,11 @@ namespace Kora
         private bool _draggingVol;
         private int _currentVolPct = 50;
         private bool _currentMuted;
-        private int _lastAppliedVolPct = -1;
-        private DateTime _lastVolCommitUtc = DateTime.MinValue;
+        private readonly object _volCmdLock = new object();
+        private readonly List<int> _pendingVolOps = new List<int>(); // 0..100 = SetVolumePercent, -1 = ToggleMute
+        private int _volumeWorkerRunning;
+        private int _refreshingVolume;
+        private int _volumeWriteGen;
         private double _menuBarHeight = 30.0;
         private NativeMethods.DisplayMonitorInfo _lastMonitor;
         private bool _hasMonitor;
@@ -325,16 +328,12 @@ namespace Kora
                 }
                 else if (e.Key == Key.Left || e.Key == Key.Down)
                 {
-                    SystemControls.AdjustVolume(-4);
-                    RefreshVolumeOnly();
-                    if (_onVolumeChanged != null) _onVolumeChanged();
+                    AdjustVolumeFromControlCenter(-4);
                     e.Handled = true;
                 }
                 else if (e.Key == Key.Right || e.Key == Key.Up)
                 {
-                    SystemControls.AdjustVolume(4);
-                    RefreshVolumeOnly();
-                    if (_onVolumeChanged != null) _onVolumeChanged();
+                    AdjustVolumeFromControlCenter(4);
                     e.Handled = true;
                 }
                 else if (e.Key == Key.M)
@@ -849,7 +848,7 @@ namespace Kora
                 {
                     _draggingVol = true;
                 }
-                SetVolumeFromPoint(e.GetPosition(_volTrackInner), true);
+                SetVolumeFromPoint(e.GetPosition(_volTrackInner));
             };
             _volTrack.MouseMove += delegate(object s, MouseEventArgs e)
             {
@@ -861,7 +860,7 @@ namespace Kora
                         _volTrack.ReleaseMouseCapture();
                         return;
                     }
-                    SetVolumeFromPoint(e.GetPosition(_volTrackInner), false);
+                    SetVolumeFromPoint(e.GetPosition(_volTrackInner));
                 }
             };
             _volTrack.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
@@ -871,9 +870,7 @@ namespace Kora
                     e.Handled = true;
                     _draggingVol = false;
                     _volTrack.ReleaseMouseCapture();
-                    SystemControls.SetVolumePercent(_currentVolPct);
-                    _lastAppliedVolPct = _currentVolPct;
-                    if (_onVolumeChanged != null) _onVolumeChanged();
+                    QueueVolumeWrite(_currentVolPct);
                 }
             };
             _volTrack.LostMouseCapture += delegate
@@ -881,17 +878,13 @@ namespace Kora
                 if (_draggingVol)
                 {
                     _draggingVol = false;
-                    SystemControls.SetVolumePercent(_currentVolPct);
-                    _lastAppliedVolPct = _currentVolPct;
-                    if (_onVolumeChanged != null) _onVolumeChanged();
+                    QueueVolumeWrite(_currentVolPct);
                 }
             };
             _volTrack.MouseWheel += delegate(object s, MouseWheelEventArgs e)
             {
                 e.Handled = true;
-                SystemControls.AdjustVolume(e.Delta > 0 ? 4 : -4);
-                RefreshVolumeOnly();
-                if (_onVolumeChanged != null) _onVolumeChanged();
+                AdjustVolumeFromControlCenter(e.Delta > 0 ? 4 : -4);
             };
 
             Grid.SetColumn(_volTrack, 2);
@@ -1242,9 +1235,137 @@ namespace Kora
 
         private void ToggleMuteFromControlCenter()
         {
-            SystemControls.ToggleMute();
-            RefreshVolumeOnly();
-            if (_onVolumeChanged != null) _onVolumeChanged();
+            if (_isClosed) return;
+            if (_currentMuted)
+            {
+                _currentMuted = false;
+                if (_currentVolPct == 0) _currentVolPct = 20;
+            }
+            else if (_currentVolPct == 0)
+            {
+                _currentVolPct = 20;
+                _currentMuted = false;
+            }
+            else
+            {
+                _currentMuted = true;
+            }
+            UpdateVolumeVisual();
+
+            Interlocked.Increment(ref _volumeWriteGen);
+            lock (_volCmdLock)
+            {
+                _pendingVolOps.Add(-1);
+            }
+            KickVolumeWorker();
+        }
+
+        private void AdjustVolumeFromControlCenter(int deltaPercent)
+        {
+            if (_isClosed) return;
+            int next = _currentVolPct + deltaPercent;
+            if (next < 0) next = 0;
+            if (next > 100) next = 100;
+            _currentVolPct = next;
+            if (next == 0) _currentMuted = true;
+            else if (deltaPercent > 0) _currentMuted = false;
+            UpdateVolumeVisual();
+            QueueVolumeWrite(next);
+        }
+
+        private bool HasPendingVolumeOps()
+        {
+            lock (_volCmdLock)
+            {
+                return _pendingVolOps.Count > 0;
+            }
+        }
+
+        private void QueueVolumeWrite(int pct)
+        {
+            if (_isClosed) return;
+            int clamped = pct < 0 ? 0 : (pct > 100 ? 100 : pct);
+            Interlocked.Increment(ref _volumeWriteGen);
+            lock (_volCmdLock)
+            {
+                int count = _pendingVolOps.Count;
+                if (count > 0 && _pendingVolOps[count - 1] >= 0)
+                {
+                    _pendingVolOps[count - 1] = clamped;
+                }
+                else
+                {
+                    _pendingVolOps.Add(clamped);
+                }
+            }
+            KickVolumeWorker();
+        }
+
+        private void KickVolumeWorker()
+        {
+            if (_isClosed) return;
+            if (Interlocked.CompareExchange(ref _volumeWorkerRunning, 1, 0) != 0)
+                return;
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool didAnyOp = false;
+                try
+                {
+                    while (!_isClosed)
+                    {
+                        int op;
+                        lock (_volCmdLock)
+                        {
+                            if (_pendingVolOps.Count == 0) break;
+                            op = _pendingVolOps[0];
+                            _pendingVolOps.RemoveAt(0);
+                        }
+                        didAnyOp = true;
+                        if (op == -1)
+                        {
+                            SystemControls.ToggleMute();
+                        }
+                        else
+                        {
+                            SystemControls.SetVolumePercent(op);
+                        }
+                    }
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _volumeWorkerRunning, 0);
+                }
+
+                if (!_isClosed && HasPendingVolumeOps())
+                {
+                    KickVolumeWorker();
+                    return;
+                }
+
+                if (!_isClosed && didAnyOp)
+                {
+                    int genAtRead = Volatile.Read(ref _volumeWriteGen);
+                    int volPct;
+                    bool muted;
+                    bool hasVol = SystemControls.TryGetVolume(out volPct, out muted);
+                    try
+                    {
+                        Dispatcher.BeginInvoke((Action)delegate
+                        {
+                            if (_isClosed) return;
+                            if (hasVol && !_draggingVol && !HasPendingVolumeOps() && genAtRead == Volatile.Read(ref _volumeWriteGen))
+                            {
+                                _currentVolPct = volPct;
+                                _currentMuted = muted;
+                                UpdateVolumeVisual();
+                            }
+                            if (_onVolumeChanged != null) _onVolumeChanged();
+                        });
+                    }
+                    catch { }
+                }
+            });
         }
 
         private void UpdateMuteButtonBrush(bool hovered)
@@ -1411,7 +1532,7 @@ namespace Kora
         }
 
         // --- Volume Slider & Inline Audio Output Switcher ---
-        private void SetVolumeFromPoint(Point pt, bool immediate)
+        private void SetVolumeFromPoint(Point pt)
         {
             double w = _volTrackInner.ActualWidth;
             if (w <= 0) return;
@@ -1423,16 +1544,7 @@ namespace Kora
             _currentVolPct = pct;
             _currentMuted = (pct == 0);
             UpdateVolumeVisual();
-
-            // Commit immediately on click; throttle COM audio writes during fast drag for silky visual tracking
-            DateTime now = DateTime.UtcNow;
-            if (immediate || (pct != _lastAppliedVolPct && (now - _lastVolCommitUtc).TotalMilliseconds >= 25))
-            {
-                _lastAppliedVolPct = pct;
-                _lastVolCommitUtc = now;
-                SystemControls.SetVolumePercent(pct);
-                if (_onVolumeChanged != null) _onVolumeChanged();
-            }
+            QueueVolumeWrite(pct);
         }
 
         private void UpdateVolumeVisual()
@@ -1681,6 +1793,7 @@ namespace Kora
                     List<AudioOutputDevice> updated = SystemControls.GetAudioOutputDevices();
                     int volPct;
                     bool muted;
+                    int genAtSwitch = Volatile.Read(ref _volumeWriteGen);
                     bool hasVol = SystemControls.TryGetVolume(out volPct, out muted);
                     if (_isClosed) return;
 
@@ -1690,11 +1803,10 @@ namespace Kora
                         {
                             if (_isClosed) return;
                             ApplyAudioDevicesVisual(updated);
-                            if (hasVol)
+                            if (hasVol && !_draggingVol && !HasPendingVolumeOps() && genAtSwitch == Volatile.Read(ref _volumeWriteGen))
                             {
                                 _currentVolPct = volPct;
                                 _currentMuted = muted;
-                                _lastAppliedVolPct = muted ? -1 : volPct;
                                 UpdateVolumeVisual();
                             }
                             if (_onVolumeChanged != null) _onVolumeChanged();
@@ -2120,15 +2232,39 @@ namespace Kora
 
         private void RefreshVolumeOnly()
         {
-            int volPct;
-            bool muted;
-            if (SystemControls.TryGetVolume(out volPct, out muted))
+            if (_isClosed || _draggingVol || HasPendingVolumeOps() || Volatile.Read(ref _volumeWorkerRunning) != 0)
+                return;
+            if (Interlocked.CompareExchange(ref _refreshingVolume, 1, 0) != 0)
+                return;
+
+            int genAtStart = Volatile.Read(ref _volumeWriteGen);
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                _currentVolPct = volPct;
-                _currentMuted = muted;
-                _lastAppliedVolPct = muted ? -1 : volPct;
-                UpdateVolumeVisual();
-            }
+                try
+                {
+                    if (_isClosed) return;
+                    int volPct;
+                    bool muted;
+                    if (!SystemControls.TryGetVolume(out volPct, out muted)) return;
+                    if (_isClosed) return;
+                    try
+                    {
+                        Dispatcher.BeginInvoke((Action)delegate
+                        {
+                            if (_isClosed || _draggingVol || HasPendingVolumeOps() || genAtStart != Volatile.Read(ref _volumeWriteGen))
+                                return;
+                            _currentVolPct = volPct;
+                            _currentMuted = muted;
+                            UpdateVolumeVisual();
+                        });
+                    }
+                    catch { }
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _refreshingVolume, 0);
+                }
+            });
         }
 
         protected override void OnSourceInitialized(EventArgs e)
