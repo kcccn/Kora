@@ -4,7 +4,7 @@
   <p>A lightweight, zero-dependency, macOS-inspired desktop shell for Windows 11 — safe by default.</p>
 
   <p>
-    <a href="https://github.com/kcccn/Kora/releases"><img src="https://img.shields.io/badge/release-v1.1.1-0A84FF?style=flat-square" alt="Release v1.1.1" /></a>
+    <a href="https://github.com/kcccn/Kora/releases"><img src="https://img.shields.io/badge/release-v1.1.1--prerelease-0A84FF?style=flat-square" alt="Release v1.1.1-prerelease" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30D158?style=flat-square" alt="License MIT" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-5E5CE6?style=flat-square" alt="Platform Windows 10 / 11 x64" />
     <a href="https://github.com/kcccn/Kora/actions/workflows/ci-release.yml"><img src="https://github.com/kcccn/Kora/actions/workflows/ci-release.yml/badge.svg" alt="CI Build & Test" /></a>

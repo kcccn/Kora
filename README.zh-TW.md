@@ -6,7 +6,7 @@
 
 **輕盈、透明、預設零系統更動的 Windows 11 仿 macOS 桌面外殼**
 
-[![Release](https://img.shields.io/badge/release-v1.1.1-blue?style=flat-square)](https://github.com/kcccn/Kora/releases/tag/v1.1.1)
+[![Release](https://img.shields.io/badge/release-v1.1.1--prerelease-0A84FF?style=flat-square)](https://github.com/kcccn/Kora/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0078D6?style=flat-square)](https://github.com/kcccn/Kora/releases)
 [![CI](https://github.com/kcccn/Kora/actions/workflows/ci-release.yml/badge.svg)](https://github.com/kcccn/Kora/actions/workflows/ci-release.yml)
