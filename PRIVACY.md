@@ -54,7 +54,7 @@ When running normally, Kora stores all local state exclusively inside `%LOCALAPP
 **Windows Registry:**
 - **Default Safe Mode:** Zero registry writes.
 - **Launch at Windows Login (Opt-in):** Only when explicitly enabled in Settings, Kora adds a single string value named `Kora` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Disabling it (or purging local data) removes this value immediately.
-- **Taskbar Auto-Hide (Opt-in):** Using the recommended Windows native Auto-Hide mode writes zero taskbar registry state. If you explicitly opt into Kora-managed Auto-Hide, Kora calls the standard Win32 `SHAppBarMessage` API and restores your original state on exit, panic restore (`Ctrl + Alt + Shift + R`), or `Kora.exe --restore-taskbar`.
+- **Taskbar Hiding (Opt-in):** Both taskbar-hiding modes (**Lightweight Hide** and **Guarded Mode**) hide the taskbar purely via RAM-only `SW_HIDE` + `SPI_SETWORKAREA(fWinIni=0)` with **zero** `ABS_AUTOHIDE` / `StuckRects3` registry writes and **zero** `EnableWindow(..., false)` calls (keeping the Windows 11 `Win` key working). On exit, panic restore (`Ctrl + Alt + Shift + R`), `Kora.exe --restore-taskbar [--silent]`, or `restore-taskbar.ps1`, Kora restores taskbar visibility and `WorkArea.bottom` cleanly.
 
 ---
 

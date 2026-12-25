@@ -1,6 +1,6 @@
 # Kora Distribution & Release Playbook
 
-This guide covers all official distribution, signing, and reputation channels for Kora (`v1.1.0+`):
+This guide covers all official distribution, signing, and reputation channels for Kora (`v1.1.1+`):
 
 - **GitHub Releases (Automated via `.github/workflows/ci-release.yml`)**: `Kora-Setup-<tag>-x64.exe` (Inno Setup 6 per-user installer), `Kora-<tag>-win-x64.zip` (portable archive), `Kora-<tag>-x64.msix` (Microsoft Store / MSIX package), standalone `Kora.exe`, `SHA256SUMS.txt`, and `actions/attest-build-provenance` attestations.
 - **Microsoft Store** (MSIX upload — Store signs packages automatically, eliminating SmartScreen warnings).
@@ -27,22 +27,22 @@ Microsoft eliminated the one-time individual developer registration fee for Micr
    powershell -ExecutionPolicy Bypass -File .\build.ps1
    powershell -ExecutionPolicy Bypass -File .\packaging\msix\generate-store-assets.ps1
    powershell -ExecutionPolicy Bypass -File .\packaging\msix\build-msix.ps1 `
-     -Version v1.1.0 `
+     -Version v1.1.1 `
      -IdentityName "<PartnerCenter-Package-Identity-Name>" `
      -Publisher "<PartnerCenter-Package-Identity-Publisher>" `
      -StoreUpload
    ```
-   - Output: `dist\Kora-v1.1.0-x64.msix`.
+   - Output: `dist\Kora-v1.1.1-x64.msix`.
    - Leave `-CertPfx` unset when using `-StoreUpload`: Microsoft Store applies its own trusted signature during ingestion.
 3. **Configure Submission Metadata in Partner Center**
    - **Privacy Policy URL**: `https://github.com/kcccn/Kora/blob/main/PRIVACY.md`
-   - **Packages**: Upload `Kora-v1.1.0-x64.msix` (Windows 10/11 x64).
+   - **Packages**: Upload `Kora-v1.1.1-x64.msix` (Windows 10/11 x64).
    - **Notes for Certification (required for `runFullTrust`)**:
      > Kora is a lightweight MIT-licensed Win32/WPF desktop shell (Menu Bar, Dock, Control Center, Spotlight). `runFullTrust` is required for standard Win32 desktop shell APIs (`SHAppBarMessage`, DWM window thumbnails, CoreAudio, WMI/DDC-CI display brightness, and user-opt-in taskbar visibility). Kora starts in Safe Mode by default (zero taskbar or registry changes without explicit user consent), performs zero DLL injection into `explorer.exe`, collects zero telemetry, and ships full source code at https://github.com/kcccn/Kora.
 4. **Local Sideload Verification (Optional)**
    - Before Store upload, test the MSIX locally with a self-signed dev `.pfx`:
      ```powershell
-     .\packaging\msix\build-msix.ps1 -Version v1.1.0 -CertPfx .\dev-cert.pfx
+     .\packaging\msix\build-msix.ps1 -Version v1.1.1 -CertPfx .\dev-cert.pfx
      ```
 
 ---
@@ -55,10 +55,10 @@ Manifests targeting Winget schema `1.9.0` live in [`packaging/winget/`](winget/)
 - `kcccn.Kora.locale.en-US.yaml` (default English locale)
 - `kcccn.Kora.locale.zh-CN.yaml` (Simplified Chinese locale)
 
-### First Submission (`v1.1.0`)
+### First Submission (`v1.1.1`)
 
-1. Publish the GitHub Release `v1.1.0` (pushing tag `v1.1.0` triggers `.github/workflows/ci-release.yml` automatically).
-2. Download `SHA256SUMS.txt` from the release and replace both `<REPLACE_WITH_SHA256>` placeholders in `packaging/winget/kcccn.Kora.installer.yaml` with the exact 64-character hex SHA256 hashes of `Kora-Setup-v1.1.0-x64.exe` and `Kora-v1.1.0-win-x64.zip`.
+1. Publish the GitHub Release `v1.1.1` (pushing tag `v1.1.1` triggers `.github/workflows/ci-release.yml` automatically).
+2. Download `SHA256SUMS.txt` from the release and update the version/URLs and replace both `<REPLACE_WITH_SHA256>` placeholders in `packaging/winget/kcccn.Kora.installer.yaml` with the exact 64-character hex SHA256 hashes of `Kora-Setup-v1.1.1-x64.exe` and `Kora-v1.1.1-win-x64.zip`.
 3. Validate locally on Windows:
    ```powershell
    winget validate --manifest .\packaging\winget
